@@ -327,6 +327,11 @@ input[type="range"]::-webkit-slider-thumb {
     background: rgba(0, 0, 0, 0.35); padding: 2px; border-radius: 5px;
     border: 1px solid rgba(255, 255, 255, 0.1);
 }
+.elev-mode-tabs {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; margin-top: 2px;
+    background: rgba(0, 0, 0, 0.35); padding: 2px; border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
 .ble-mode-tab {
     display: flex; align-items: center; justify-content: center;
     padding: 4px 2px; font-size: 0.60rem; font-weight: 600;

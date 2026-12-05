@@ -205,5 +205,14 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
     // 5. ブリッジ・トンネル認識区間の前後 30m を直線で結ぶ
     linearizeStructures(points, smoothAlts, structureRanges, totalDistance, 30);
 
-    return smoothAlts;
+    // 6. 入力 GPX 原本高度 (gpxAlt) と 3D Tiles 路面高度の定数オフセット (ジオイド高 + 気圧ズレ) を中央値で算出
+    const diffs = [];
+    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 200))) {
+        const gpx = points[i].gpxAlt ?? points[i].alt ?? 0;
+        diffs.push(smoothAlts[i] - gpx);
+    }
+    diffs.sort((a, b) => a - b);
+    const tileOffset = diffs.length ? diffs[Math.floor(diffs.length * 0.5)] : JAPAN_GEOID_OFFSET;
+
+    return { tileEllipAlts: smoothAlts, tileOffset };
 }

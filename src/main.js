@@ -21,6 +21,7 @@ class App {
         this.lfoStartTime = 0;
         this.camFwdMult = 2.0;
         this.camBwdMult = 1.0;
+        this.elevationMode = 'gpx'; // 'gpx' (入力GPXそのまま) | 'tile' (3D Tile 高度補正)
 
         // Bluetooth Smart Trainer
         this.bleManager = new BleTrainerManager();
@@ -65,7 +66,8 @@ class App {
             onBleConnect: (mode) => this.connectBle(mode),
             onBleDisconnect: () => this.bleManager.disconnect(),
             onSelectPreset: (url) => this.loadDefaultGPX(url),
-            onLoadGpxFile: (file) => this.loadGPXFile(file)
+            onLoadGpxFile: (file) => this.loadGPXFile(file),
+            onElevationModeChange: (mode) => this.setElevationMode(mode)
         });
 
         // 2. 標高プロファイル Canvas & 3D マップ
@@ -126,12 +128,21 @@ class App {
         this.mapView.setGoogleApiKey(key);
     }
 
+    setElevationMode(mode) {
+        this.elevationMode = mode === 'tile' ? 'tile' : 'gpx';
+        this.course.setElevationMode(this.elevationMode);
+        this.ui.updateCourseMeta(this.course, this.currentProgress);
+        this.chart.setCourse(this.course);
+        this.mapView.refreshCourseRender(this.currentState());
+        this.updateState(this.currentProgress);
+    }
+
     // --- Course & GPX Management ---
 
     parseAndApplyGPX(gpxText, fallbackName) {
         const { courseName, waypoints } = GPXParser.parse(gpxText);
         const finalName = courseName !== 'カスタムコース' ? courseName : fallbackName.replace(/\.gpx$/i, '');
-        const activeCourse = new GeoCourseManager(waypoints, finalName);
+        const activeCourse = new GeoCourseManager(waypoints, finalName, this.elevationMode);
         this.course = activeCourse;
         this.setPlayState(false);
         this.currentProgress = 0.0;

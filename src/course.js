@@ -1,12 +1,13 @@
 /**
  * GeoCourseManager
- * Course distance interpolation, OSM structure lookup, and state/slope sampling.
- * Elevation values are updated exclusively via applyTileElevations() from elevation-pipeline.js.
+ * Preserves original GPX elevations (gpxAlt) without overwriting them,
+ * stores Tile API corrected elevations separately (tileEllipAlts + tileOffset),
+ * and lets the user switch seamlessly between 'gpx' (raw GPX slope/load) and 'tile' (3D corrected).
  */
 
 import { clamp, lerp, haversineDistance, calcBearing } from './utils.js';
 import { fetchOsmStructures } from './osm-structures.js';
-import { JAPAN_GEOID_OFFSET, smoothMovingAverage, linearizeStructures } from './elevation-pipeline.js';
+import { JAPAN_GEOID_OFFSET, linearizeStructures } from './elevation-pipeline.js';
 
 export const DEFAULT_LAKE_ROUTE = [
     { lon: 138.5830, lat: 35.4740, alt: 902 },
@@ -24,7 +25,7 @@ export const DEFAULT_LAKE_ROUTE = [
 ];
 
 export class GeoCourseManager {
-    constructor(waypoints = DEFAULT_LAKE_ROUTE, name = 'コース') {
+    constructor(waypoints = DEFAULT_LAKE_ROUTE, name = 'コース', elevationMode = 'gpx') {
         this.name = name;
         this.rawWaypoints = waypoints;
         this.structureRanges = [];
@@ -34,12 +35,20 @@ export class GeoCourseManager {
         this.interpolatedPoints = [];
         this.totalDistance = 0;
         this.cumDistances = [];
+
+        // 非破壊の2系統高度管理:
+        //   gpxAlt: 入力GPXそのまま（不変）
+        //   tileEllipAlts: Google 3D Tiles 補正高度（別途保持）
+        this.elevationMode = elevationMode === 'tile' ? 'tile' : 'gpx';
+        this.tileEllipAlts = null;
+        this.tileOffset = JAPAN_GEOID_OFFSET;
         this.isTileSynced = false;
+
         this.initInterpolation();
     }
 
     /**
-     * OpenStreetMap から橋・トンネル区間を取得する
+     * OpenStreetMap から橋・トンネル区間を取得する（入力 GPX の gpxAlt には一切触れない）
      */
     async loadOsmStructures() {
         if (this.osmStructuresChecked) return true;
@@ -54,24 +63,52 @@ export class GeoCourseManager {
         this.osmSource = res.source || 'OSM API v0.6';
         this.structureRanges = GeoCourseManager.mergeStructureRanges(res.ranges || []);
 
-        // 現在の高度配列へブリッジ前後 30m 直線化を即反映
-        const alts = Float64Array.from(this.interpolatedPoints, (p) => p.ellipAlt);
-        linearizeStructures(this.interpolatedPoints, alts, this.structureRanges, this.totalDistance, 30);
-        this.applyTileElevations(alts, this.isTileSynced);
+        if (this.tileEllipAlts) {
+            linearizeStructures(this.interpolatedPoints, this.tileEllipAlts, this.structureRanges, this.totalDistance, 30);
+            this.applyActiveElevationMode();
+        }
         return true;
     }
 
     /**
-     * elevation-pipeline.js で確定した Google 3D Tiles 基準の楕円体高配列を全点へ適用
+     * elevation-pipeline.js で算出した Tile API 補正高度と定数オフセットを別枠で保存
      */
-    applyTileElevations(ellipAlts, markSynced = true) {
-        if (!ellipAlts || ellipAlts.length !== this.interpolatedPoints.length) return;
-        for (let i = 0; i < ellipAlts.length; i++) {
-            const eAlt = ellipAlts[i];
-            this.interpolatedPoints[i].ellipAlt = eAlt;
-            this.interpolatedPoints[i].alt = eAlt - JAPAN_GEOID_OFFSET;
+    applyTileElevations({ tileEllipAlts, tileOffset } = {}) {
+        if (typeof tileOffset === 'number' && !isNaN(tileOffset)) {
+            this.tileOffset = tileOffset;
         }
-        if (markSynced) this.isTileSynced = true;
+        if (tileEllipAlts && tileEllipAlts.length === this.interpolatedPoints.length) {
+            this.tileEllipAlts = Float64Array.from(tileEllipAlts);
+            this.isTileSynced = true;
+        }
+        this.applyActiveElevationMode();
+    }
+
+    /**
+     * 高度ソースモードを切替 ('gpx': 入力GPXそのまま / 'tile': 3D Tile 高度補正)
+     */
+    setElevationMode(mode) {
+        this.elevationMode = mode === 'tile' ? 'tile' : 'gpx';
+        this.applyActiveElevationMode();
+    }
+
+    /**
+     * 現在の elevationMode に応じて、各点の表示標高 (alt) と 3D 描画楕円体高 (ellipAlt) を反映
+     */
+    applyActiveElevationMode() {
+        const useTile = this.elevationMode === 'tile' && this.tileEllipAlts;
+        const pts = this.interpolatedPoints;
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            if (useTile) {
+                p.ellipAlt = this.tileEllipAlts[i];
+                p.alt = p.ellipAlt - JAPAN_GEOID_OFFSET;
+            } else {
+                // 入力GPX原本の標高・傾斜をそのまま維持し、3D空間へは定数オフセットで平行移動
+                p.alt = p.gpxAlt;
+                p.ellipAlt = p.gpxAlt + this.tileOffset;
+            }
+        }
     }
 
     static mergeStructureRanges(ranges) {
@@ -130,23 +167,19 @@ export class GeoCourseManager {
             const d0 = this.cumDistances[segIdx], d1 = this.cumDistances[segIdx + 1];
             const r = d1 > d0 ? (targetDist - d0) / (d1 - d0) : 0;
             const p0 = this.rawWaypoints[segIdx], p1 = this.rawWaypoints[segIdx + 1];
-            const alt = lerp(p0.alt, p1.alt, r);
+            const gpxAlt = lerp(p0.alt, p1.alt, r);
             pts.push({
                 dist: targetDist,
                 lon: lerp(p0.lon, p1.lon, r),
                 lat: lerp(p0.lat, p1.lat, r),
-                alt,
-                ellipAlt: alt + JAPAN_GEOID_OFFSET
+                gpxAlt,
+                alt: gpxAlt,
+                ellipAlt: gpxAlt + this.tileOffset
             });
         }
 
-        // Tile API 実測前の初期仮高度にも 100m 移動平均を適用
-        const initialEllip = smoothMovingAverage(pts, Float64Array.from(pts, (p) => p.ellipAlt), 50);
-        for (let i = 0; i < pts.length; i++) {
-            pts[i].ellipAlt = initialEllip[i];
-            pts[i].alt = initialEllip[i] - JAPAN_GEOID_OFFSET;
-        }
         this.interpolatedPoints = pts;
+        this.applyActiveElevationMode();
     }
 
     /**
@@ -157,7 +190,7 @@ export class GeoCourseManager {
         const pts = this.interpolatedPoints;
         const sampleCount = pts.length - 1;
         if (sampleCount <= 0) {
-            const p = pts[0] || { dist: 0, lon: 0, lat: 0, alt: 0, ellipAlt: JAPAN_GEOID_OFFSET };
+            const p = pts[0] || { dist: 0, lon: 0, lat: 0, gpxAlt: 0, alt: 0, ellipAlt: JAPAN_GEOID_OFFSET };
             return { ...p };
         }
         const exactIdx = (clampedDist / (this.totalDistance || 1)) * sampleCount;
@@ -175,17 +208,22 @@ export class GeoCourseManager {
     }
 
     /**
-     * 指定距離地点における勾配（%）を算出（±150m 均等重み線形回帰、構造物区間は端部直線勾配）
+     * 指定距離地点における勾配（%）を算出
+     * - 'gpx' モード: 入力GPX原本の標高そのままから勾配を算出（サイコン実測傾斜を忠実に負荷へ反映）
+     * - 'tile' モード: 3D Tile 補正高度（橋・トンネルは前後30m直線勾配）から算出
      */
     getSlopeAtDist(targetDist) {
         const clampedDist = clamp(targetDist, 0, this.totalDistance);
-        const struct = this.getStructureAtDist(clampedDist);
-        if (struct && (struct.extD1 ?? struct.d1) - (struct.extD0 ?? struct.d0) > 2) {
-            const d0 = struct.extD0 ?? struct.d0;
-            const d1 = struct.extD1 ?? struct.d1;
-            const s0 = this.sampleAtDist(d0);
-            const s1 = this.sampleAtDist(d1);
-            return Math.round(((s1.alt - s0.alt) / (d1 - d0)) * 1000) / 10;
+
+        if (this.elevationMode === 'tile') {
+            const struct = this.getStructureAtDist(clampedDist);
+            if (struct && (struct.extD1 ?? struct.d1) - (struct.extD0 ?? struct.d0) > 2) {
+                const d0 = struct.extD0 ?? struct.d0;
+                const d1 = struct.extD1 ?? struct.d1;
+                const s0 = this.sampleAtDist(d0);
+                const s1 = this.sampleAtDist(d1);
+                return Math.round(((s1.alt - s0.alt) / (d1 - d0)) * 1000) / 10;
+            }
         }
 
         const d = clampedDist;

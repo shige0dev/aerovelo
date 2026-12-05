@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.1.1">
+    <link rel="stylesheet" href="style.css?v=3.2.0">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -27,7 +27,7 @@
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.1.1</span>
+            <span class="version-badge" id="app-version">v3.2.0</span>
         </div>
         <div class="top-course-group">
             <span id="course-name-display" class="top-course-title" title="クリックでコース選定">読み込み中...</span>
@@ -200,6 +200,11 @@
                     <button type="button" id="btn-browse" class="action-item action-btn">FILE</button>
                     <a href="https://gpx-edit-pro.ovh/editeur-gpx/?lang=ja" target="_blank" rel="noopener noreferrer" class="action-item action-link">WEB Editor</a>
                 </div>
+                <!-- 高度・勾配ソース切替 (GPX原本そのまま vs 3D Tile 高度補正) -->
+                <div class="elev-mode-tabs" id="elev-mode-tabs" title="勾配・負荷・標高の算出元を切替">
+                    <button type="button" class="ble-mode-tab active" data-elev-mode="gpx" title="入力GPXの標高・実測傾斜をそのまま使用 (サイコンデータ向け)">GPX原本</button>
+                    <button type="button" class="ble-mode-tab" data-elev-mode="tile" title="Google 3D Tiles 実測 + 100m平均 + 橋30m直線化">3D高度補正</button>
+                </div>
                 <!-- 認識したブリッジ・トンネル数の表示 -->
                 <div id="structure-summary-row" class="structure-summary-box">
                     <span id="structure-summary-text">🌉 Bridge: 0 / 🚇 Tunnel: 0</span>
@@ -284,6 +289,6 @@
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.1.1"></script>
+    <script type="module" src="src/main.js?v=3.2.0"></script>
 </body>
 </html>

@@ -59,6 +59,7 @@ export class UIController {
             compassBtn: $('compass-btn'),
             compassDial: $('compass-dial'),
             structureSummaryText: $('structure-summary-text'),
+            elevModeTabs: $('elev-mode-tabs'),
             bleModeTabs: $('ble-mode-tabs'),
             panelTrainerLoad: $('panel-trainer-load'),
             panelSpeedCirc: $('panel-speed-circumference'),
@@ -299,6 +300,17 @@ export class UIController {
         on(el.btnBleDisconnect, 'click', (e) => { e.stopPropagation(); cb.onBleDisconnect?.(); });
         on('preset-select', 'change', (e) => cb.onSelectPreset?.(e.target.value));
 
+        if (el.elevModeTabs) {
+            el.elevModeTabs.querySelectorAll('[data-elev-mode]').forEach((tab) => {
+                on(tab, 'click', () => {
+                    const mode = tab.dataset.elevMode;
+                    if (!mode) return;
+                    this.updateElevationModeUI(mode);
+                    cb.onElevationModeChange?.(mode);
+                });
+            });
+        }
+
         const fileInput = $('gpx-file-input');
         on('btn-browse', 'click', (e) => { e.stopPropagation(); fileInput?.click(); });
         on(fileInput, 'change', (e) => { if (e.target.files[0]) cb.onLoadGpxFile?.(e.target.files[0]); });
@@ -321,7 +333,10 @@ export class UIController {
             const structTag = (summary.bridgeCount || summary.tunnelCount)
                 ? ` [B:${summary.bridgeCount} T:${summary.tunnelCount}]`
                 : '';
-            const title = `${course.name}${course.isTileSynced ? ' [3D]' : ''}${structTag}`;
+            const modeTag = course.elevationMode === 'tile'
+                ? (course.isTileSynced ? ' [3D補正]' : ' [3D待]')
+                : ' [GPX]';
+            const title = `${course.name}${modeTag}${structTag}`;
             el.courseName.textContent = title;
             el.courseName.title = `${title} (${totalKm} km) - クリックでコース選定`;
         }
@@ -394,6 +409,12 @@ export class UIController {
         });
         if (panelTrainerLoad) panelTrainerLoad.style.display = mode === 'trainer' ? 'flex' : 'none';
         if (panelSpeedCirc) panelSpeedCirc.style.display = mode === 'speed' ? 'flex' : 'none';
+    }
+
+    updateElevationModeUI(mode) {
+        this.el.elevModeTabs?.querySelectorAll('[data-elev-mode]').forEach((tab) => {
+            tab.classList.toggle('active', tab.dataset.elevMode === mode);
+        });
     }
 
     updateBleConnectionState(state, deviceName = '') {

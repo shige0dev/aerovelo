@@ -60,14 +60,14 @@ export class MapViewController {
     }
 
     /**
-     * Google 3D Tiles からコース全体の地盤高度を計測し、全機能へ反映する唯一の入口
+     * Google 3D Tiles からコース全体の地盤高度と定数オフセットを計測し、別枠で保存・反映
      */
     async syncCourseElevations() {
         const course = this.currentCourse;
         if (!course || !this.engine.isReady) return;
 
         const token = ++this.syncToken;
-        const ellipAlts = await computeTileElevations({
+        const result = await computeTileElevations({
             viewer: this.engine.viewer,
             points: course.interpolatedPoints,
             structureRanges: course.structureRanges,
@@ -75,11 +75,23 @@ export class MapViewController {
             excludeEntities: this.renderer.getAllEntities()
         });
 
-        if (token !== this.syncToken || this.currentCourse !== course || !ellipAlts) return;
+        if (token !== this.syncToken || this.currentCourse !== course || !result) return;
 
-        course.applyTileElevations(ellipAlts, true);
+        course.applyTileElevations(result);
         this.renderer.renderCourse(course);
         this.onElevationUpdated?.(course);
+    }
+
+    /**
+     * 高度モード切替後など、現在のコース確定高度で3Dコース・走行点・カメラを即再描画
+     */
+    refreshCourseRender(state) {
+        if (this.currentCourse) {
+            this.renderer.renderCourse(this.currentCourse);
+        }
+        if (state) {
+            this.updateRiderAndCamera(state, 0, false, false);
+        }
     }
 
     setMarkerVisibility(visibility) {
