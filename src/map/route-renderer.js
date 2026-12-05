@@ -139,46 +139,70 @@ export class RouteRenderer {
         const ribbonPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatRibbon);
         const glowPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatGlow);
 
-        // 1. 実寸 3.0m 幅の 3D 外帯（遠近法により手前が太く、遠くへ向かって自然に細くなる）
-        const outerShape = [
-            new Cesium.Cartesian2(-1.5, -0.05),
-            new Cesium.Cartesian2(1.5, -0.05),
-            new Cesium.Cartesian2(1.5, 0.05),
-            new Cesium.Cartesian2(-1.5, 0.05)
+        // 1. 実寸 3.4m 幅の 3D ネオンオーラ外帯（遠近法で手前が太く、奥へ自然に細くなる）
+        const auraShape = [
+            new Cesium.Cartesian2(-1.7, -0.04),
+            new Cesium.Cartesian2(1.7, -0.04),
+            new Cesium.Cartesian2(1.7, 0.04),
+            new Cesium.Cartesian2(-1.7, 0.04)
         ];
         this.routeEntities.push(this.viewer.entities.add({
             polylineVolume: {
                 positions: ribbonPositions,
-                shape: outerShape,
+                shape: auraShape,
                 cornerType: Cesium.CornerType.ROUNDED,
-                material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.72)
+                material: Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.32)
             }
         }));
 
-        // 2. 実寸 0.8m 幅の 3D 光芯帯（こちらも実寸メートル幅で遠近法に完全追従）
-        const coreShape = [
-            new Cesium.Cartesian2(-0.4, -0.04),
-            new Cesium.Cartesian2(0.4, -0.04),
-            new Cesium.Cartesian2(0.4, 0.08),
-            new Cesium.Cartesian2(-0.4, 0.08)
+        // 2. 実寸 1.4m 幅の 3D ネオン本体帯（高彩度シアン）
+        const bodyShape = [
+            new Cesium.Cartesian2(-0.7, -0.04),
+            new Cesium.Cartesian2(0.7, -0.04),
+            new Cesium.Cartesian2(0.7, 0.07),
+            new Cesium.Cartesian2(-0.7, 0.07)
         ];
         this.routeEntities.push(this.viewer.entities.add({
             polylineVolume: {
                 positions: ribbonPositions,
-                shape: coreShape,
+                shape: bodyShape,
                 cornerType: Cesium.CornerType.ROUNDED,
-                material: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.92)
+                material: Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.82)
             }
         }));
 
-        // 3. 建物・地形の後ろに隠れた区間のみ、透明度を高めた薄い実線でゴースト表示
+        // 3. 自己発光ネオングロー芯線（太陽光でくすまず鮮烈に発光、建物裏は自然遮蔽）
+        this.routeEntities.push(this.viewer.entities.add({
+            polyline: {
+                positions: glowPositions,
+                width: 10,
+                clampToGround: false,
+                material: new Cesium.PolylineGlowMaterialProperty({
+                    glowPower: 0.38,
+                    taperPower: 1.0,
+                    color: Cesium.Color.fromCssColorString('#00f0ff')
+                })
+            }
+        }));
+
+        // 4. 純白ハイライト芯（ネオン管の中心の白い輝き）
+        this.routeEntities.push(this.viewer.entities.add({
+            polyline: {
+                positions: glowPositions,
+                width: 2.5,
+                clampToGround: false,
+                material: Cesium.Color.WHITE.withAlpha(0.95)
+            }
+        }));
+
+        // 5. 建物・地形の後ろに隠れた区間のみ、透明度を高めた薄い実線でゴースト表示
         this.routeEntities.push(this.viewer.entities.add({
             polyline: {
                 positions: glowPositions,
                 width: 2.5,
                 clampToGround: false,
                 material: Cesium.Color.TRANSPARENT,
-                depthFailMaterial: Cesium.Color.fromCssColorString('#38bdf8').withAlpha(0.18)
+                depthFailMaterial: Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.18)
             }
         }));
     }

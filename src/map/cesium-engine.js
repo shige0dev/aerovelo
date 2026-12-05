@@ -58,7 +58,7 @@ export class CesiumEngine {
         scene.skyBox.show = false;
         scene.sun.show = false;
         scene.moon.show = false;
-        scene.fog.enabled = true;
+        scene.fog.enabled = false;
         scene.highDynamicRange = false;
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
@@ -113,8 +113,7 @@ export class CesiumEngine {
                 skipLevelOfDetail: true,
                 preferLeaves: true,
                 foveatedScreenSpaceError: false,
-                cullRequestsWhileMoving: true,
-                cullRequestsWhileMovingMultiplier: 60.0,
+                cullRequestsWhileMoving: false,
                 loadSiblings: false
             });
 
