@@ -67,7 +67,7 @@ export class MapViewController {
         this.viewer = null;
         this.googleTileset = null;
         this.googleApiKey = '';
-        this.routeEntity = null;
+        this.routeEntities = [];
         this.riderEntity = null;
         this.fwdEntity = null;
         this.bwdEntity = null;
@@ -142,38 +142,38 @@ export class MapViewController {
             }
         });
 
-        // ライダー & 注視点マーカー エンティティを作成
+        // ライダー & 注視点マーカー エンティティを作成 (高度は sampleHeight で Google 3D Tiles 実地表に合わせる)
         this.riderEntity = this.viewer.entities.add({
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, (startState.alt || 0) + 38.5),
             billboard: {
                 image: createMarkerDataUrl('#06b6d4', 56),
                 width: 24,
                 height: 24,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                heightReference: Cesium.HeightReference.NONE,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY
             }
         });
 
         this.fwdEntity = this.viewer.entities.add({
             show: false,
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, (startState.alt || 0) + 38.5),
             billboard: {
                 image: createMarkerDataUrl('#ef4444', 44, 'F'),
                 width: 20,
                 height: 20,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                heightReference: Cesium.HeightReference.NONE,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY
             }
         });
 
         this.bwdEntity = this.viewer.entities.add({
             show: false,
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, (startState.alt || 0) + 38.5),
             billboard: {
                 image: createMarkerDataUrl('#facc15', 44, 'B'),
                 width: 20,
                 height: 20,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                heightReference: Cesium.HeightReference.NONE,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY
             }
         });
@@ -233,8 +233,9 @@ export class MapViewController {
 
             this.onApiStatusChange?.('ok', 'Google Earth 3D 稼働中 (HD)');
 
-            // タイルがロードされたら現在位置を再描画
+            // タイルがロードされたら現在位置とマーカー高度を再同期
             if (this.lastState) {
+                this.syncTargetMarkers(this.lastState);
                 this.applyCameraTarget(this.lastState, 0, false, true);
             }
         } catch (err) {
@@ -261,31 +262,54 @@ export class MapViewController {
         const Cesium = window.Cesium;
 
         // 既存コースラインを削除
-        if (this.routeEntity) {
-            this.viewer.entities.remove(this.routeEntity);
-            this.routeEntity = null;
+        for (const ent of this.routeEntities) {
+            this.viewer.entities.remove(ent);
         }
+        this.routeEntities = [];
 
         // 3D 地形・Google 3D Tiles 表面に完全密着するルートラインを描画
+        // ※ GroundPolyline は PolylineOutline 非対応かつ連続重複点で生成失敗するため、
+        //    重複点を間引いた上で単色 ColorMaterialProperty (白枠＋シアン本体) の2層で描画する
         const pts = course.points || [];
-        if (pts.length >= 2) {
-            const flatDegrees = [];
-            for (let i = 0; i < pts.length; i++) {
-                flatDegrees.push(pts[i].lon, pts[i].lat);
+        const flatDegrees = [];
+        let prevLon = null;
+        let prevLat = null;
+        for (let i = 0; i < pts.length; i++) {
+            const { lon, lat } = pts[i];
+            if (prevLon !== null && Math.abs(lon - prevLon) < 1e-6 && Math.abs(lat - prevLat) < 1e-6) {
+                continue;
             }
-            this.routeEntity = this.viewer.entities.add({
+            flatDegrees.push(lon, lat);
+            prevLon = lon;
+            prevLat = lat;
+        }
+
+        if (flatDegrees.length >= 4) {
+            const positions = Cesium.Cartesian3.fromDegreesArray(flatDegrees);
+
+            // 下層: 白の縁取りライン (視認性向上)
+            this.routeEntities.push(this.viewer.entities.add({
                 polyline: {
-                    positions: Cesium.Cartesian3.fromDegreesArray(flatDegrees),
+                    positions,
+                    width: 11,
+                    clampToGround: true,
+                    classificationType: Cesium.ClassificationType.BOTH,
+                    material: Cesium.Color.WHITE.withAlpha(0.78),
+                    zIndex: 1
+                }
+            }));
+
+            // 上層: 鮮やかなシアン本体ライン
+            this.routeEntities.push(this.viewer.entities.add({
+                polyline: {
+                    positions,
                     width: 7,
                     clampToGround: true,
                     classificationType: Cesium.ClassificationType.BOTH,
-                    material: new Cesium.PolylineOutlineMaterialProperty({
-                        color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.92),
-                        outlineWidth: 2,
-                        outlineColor: Cesium.Color.WHITE.withAlpha(0.85)
-                    })
+                    material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
+                    zIndex: 2
                 }
-            });
+            }));
         }
 
         if (initialState) {
@@ -293,25 +317,48 @@ export class MapViewController {
         }
     }
 
+    /**
+     * 指定経緯度における Google 3D Tiles 表面の実高度（楕円体高）を1点取得
+     */
+    samplePointHeight(lon, lat, fallbackGpxAlt = 0) {
+        const Cesium = window.Cesium;
+        const use3d = !!(this.googleTileset && this.googleTileset.show);
+        if (!use3d) return 0;
+
+        if (this.viewer?.scene) {
+            try {
+                const carto = Cesium.Cartographic.fromDegrees(lon, lat);
+                const sampled = this.viewer.scene.sampleHeight(carto, [this.riderEntity, this.fwdEntity, this.bwdEntity]);
+                if (typeof sampled === 'number' && !isNaN(sampled) && sampled > -500 && sampled < 9000) {
+                    return sampled;
+                }
+            } catch {}
+        }
+        return fallbackGpxAlt + 37.0;
+    }
+
     syncTargetMarkers(state = this.lastState) {
         if (!state || !this.viewer || this.viewer.isDestroyed()) return;
         const Cesium = window.Cesium;
 
         if (this.riderEntity) {
-            this.riderEntity.position = Cesium.Cartesian3.fromDegrees(state.lon, state.lat);
+            const alt = this.samplePointHeight(state.lon, state.lat, state.alt || 0);
+            this.riderEntity.position = Cesium.Cartesian3.fromDegrees(state.lon, state.lat, alt + 1.5);
         }
         if (this.fwdEntity) {
             const visible = !!(state.fwdPoint && this.markerVisible.fwd);
             this.fwdEntity.show = visible;
             if (visible) {
-                this.fwdEntity.position = Cesium.Cartesian3.fromDegrees(state.fwdPoint.lon, state.fwdPoint.lat);
+                const alt = this.samplePointHeight(state.fwdPoint.lon, state.fwdPoint.lat, state.fwdPoint.alt || state.alt || 0);
+                this.fwdEntity.position = Cesium.Cartesian3.fromDegrees(state.fwdPoint.lon, state.fwdPoint.lat, alt + 1.5);
             }
         }
         if (this.bwdEntity) {
             const visible = !!(state.bwdPoint && this.markerVisible.bwd);
             this.bwdEntity.show = visible;
             if (visible) {
-                this.bwdEntity.position = Cesium.Cartesian3.fromDegrees(state.bwdPoint.lon, state.bwdPoint.lat);
+                const alt = this.samplePointHeight(state.bwdPoint.lon, state.bwdPoint.lat, state.bwdPoint.alt || state.alt || 0);
+                this.bwdEntity.position = Cesium.Cartesian3.fromDegrees(state.bwdPoint.lon, state.bwdPoint.lat, alt + 1.5);
             }
         }
     }
