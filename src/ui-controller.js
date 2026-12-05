@@ -58,8 +58,6 @@ export class UIController {
             camAdjustBox: $('camera-adjust-box'),
             compassBtn: $('compass-btn'),
             compassDial: $('compass-dial'),
-            btnGsiDem: $('btn-gsi-dem'),
-            gsiBtnText: $('gsi-btn-text'),
             structureSummaryText: $('structure-summary-text'),
             bleModeTabs: $('ble-mode-tabs'),
             panelTrainerLoad: $('panel-trainer-load'),
@@ -76,7 +74,7 @@ export class UIController {
             googleApiKeyInput: $('google-api-key-input'),
             btnApplyGoogleKey: $('btn-apply-google-key'),
             googleKeyStatus: $('google-key-status'),
-            camEarthModeVal: $('cam-earth-mode-val')
+            apiKeyBanner: $('api-key-required-banner')
         };
 
         this.bindEvents();
@@ -216,9 +214,8 @@ export class UIController {
         on(el.camFreeBtn, 'click', () => cb.onToggleCameraFree?.());
         on(el.compassBtn, 'click', () => cb.onResetNorth?.());
 
-        // 3D Earth・注視点 SHOW ボタン
+        // 注視点 SHOW ボタン
         [
-            ['btn-toggle-3d-earth', 'earth3d'],
             ['btn-toggle-fwd-marker', 'fwd'],
             ['btn-toggle-bwd-marker', 'bwd']
         ].forEach(([id, key]) => {
@@ -301,7 +298,6 @@ export class UIController {
         on(el.btnBleConnect, 'click', () => cb.onBleConnect?.(this.bleDeviceType));
         on(el.btnBleDisconnect, 'click', (e) => { e.stopPropagation(); cb.onBleDisconnect?.(); });
         on('preset-select', 'change', (e) => cb.onSelectPreset?.(e.target.value));
-        on(el.btnGsiDem, 'click', () => cb.onRequestGsiDem?.());
 
         const fileInput = $('gpx-file-input');
         on('btn-browse', 'click', (e) => { e.stopPropagation(); fileInput?.click(); });
@@ -325,28 +321,13 @@ export class UIController {
             const structTag = (summary.bridgeCount || summary.tunnelCount)
                 ? ` [B:${summary.bridgeCount} T:${summary.tunnelCount}]`
                 : '';
-            const title = `${course.name}${course.isGsiCorrected ? ' [DEM10B]' : ''}${structTag}`;
+            const title = `${course.name}${course.isTileSynced ? ' [3D]' : ''}${structTag}`;
             el.courseName.textContent = title;
             el.courseName.title = `${title} (${totalKm} km) - クリックでコース選定`;
-        }
-        if (el.btnGsiDem) {
-            el.btnGsiDem.style.display = course.isWithinJapan() ? 'flex' : 'none';
-            el.btnGsiDem.classList.toggle('active', course.isGsiCorrected);
-            el.btnGsiDem.classList.remove('loading');
-            if (el.gsiBtnText) {
-                el.gsiBtnText.textContent = course.isGsiCorrected ? '10mメッシュ＋構造物で再補正' : '10mメッシュ標高で補正';
-            }
         }
         if (el.structureSummaryText) {
             el.structureSummaryText.textContent = `🌉 Bridge: ${summary.bridgeCount} / 🚇 Tunnel: ${summary.tunnelCount}`;
         }
-    }
-
-    setGsiLoading(isLoading, pct = 0) {
-        const { btnGsiDem, gsiBtnText } = this.el;
-        if (!btnGsiDem || !gsiBtnText) return;
-        btnGsiDem.classList.toggle('loading', isLoading);
-        if (isLoading) gsiBtnText.textContent = `DEM取得中 ${pct}%...`;
     }
 
     updatePlayState(isPlaying) {
@@ -473,7 +454,7 @@ export class UIController {
     }
 
     updateGoogleApiStatus(status, message) {
-        const { googleKeyStatus, camEarthModeVal } = this.el;
+        const { googleKeyStatus, apiKeyBanner } = this.el;
         if (googleKeyStatus) {
             googleKeyStatus.textContent = message || '';
             googleKeyStatus.className = 'api-key-status';
@@ -481,8 +462,8 @@ export class UIController {
                 googleKeyStatus.classList.add(status);
             }
         }
-        if (camEarthModeVal) {
-            camEarthModeVal.textContent = status === 'ok' ? '3D HD' : (status === 'loading' ? 'LOAD' : 'SAT');
+        if (apiKeyBanner) {
+            apiKeyBanner.style.display = (status === 'ok' || status === 'loading') ? 'none' : 'block';
         }
     }
 }

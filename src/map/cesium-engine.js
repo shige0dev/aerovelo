@@ -1,0 +1,134 @@
+/**
+ * CesiumEngine
+ * Manages CesiumJS Viewer lifecycle, HiDPI/FXAA rendering, and Google Photorealistic 3D Tiles.
+ * Dedicated strictly to Google Map Tiles API (no fallback globe imagery).
+ */
+
+export class CesiumEngine {
+    constructor(containerId = 'map', { onStatusChange = null, onTilesReady = null } = {}) {
+        this.containerId = containerId;
+        this.onStatusChange = onStatusChange;
+        this.onTilesReady = onTilesReady;
+        this.viewer = null;
+        this.tileset = null;
+        this.apiKey = '';
+        this.init();
+    }
+
+    init() {
+        const Cesium = window.Cesium;
+        if (!Cesium) {
+            console.error('CesiumJS failed to load.');
+            this.onStatusChange?.('error', 'CesiumJS の読み込みに失敗しました');
+            return;
+        }
+
+        Cesium.Ion.defaultAccessToken = '';
+
+        this.viewer = new Cesium.Viewer(this.containerId, {
+            baseLayer: false,
+            baseLayerPicker: false,
+            geocoder: false,
+            homeButton: false,
+            infoBox: false,
+            navigationHelpButton: false,
+            sceneModePicker: false,
+            selectionIndicator: false,
+            timeline: false,
+            animation: false,
+            fullscreenButton: false,
+            vrButton: false,
+            creditContainer: document.getElementById('cesium-credits') || undefined,
+            useBrowserRecommendedResolution: false,
+            msaaSamples: 4,
+            requestRenderMode: false
+        });
+
+        this.syncResolutionScale();
+
+        const { scene } = this.viewer;
+        scene.globe.show = false; // Google Photorealistic 3D Tiles 専任
+        scene.backgroundColor = Cesium.Color.fromCssColorString('#0a0f1d');
+        scene.skyAtmosphere.show = true;
+        scene.fog.enabled = true;
+        scene.highDynamicRange = false;
+        if (scene.postProcessStages?.fxaa) {
+            scene.postProcessStages.fxaa.enabled = true;
+        }
+        scene.screenSpaceCameraController.enableInputs = false;
+    }
+
+    syncResolutionScale() {
+        if (this.viewer && !this.viewer.isDestroyed()) {
+            this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 2.0);
+        }
+    }
+
+    resize() {
+        if (!this.viewer || this.viewer.isDestroyed()) return;
+        this.syncResolutionScale();
+        this.viewer.resize();
+    }
+
+    get isReady() {
+        return !!(this.viewer && !this.viewer.isDestroyed() && this.tileset);
+    }
+
+    async setGoogleApiKey(apiKey) {
+        const key = (apiKey || '').trim();
+        this.apiKey = key;
+
+        if (!this.viewer || this.viewer.isDestroyed()) return false;
+        const Cesium = window.Cesium;
+
+        if (this.tileset) {
+            this.viewer.scene.primitives.remove(this.tileset);
+            this.tileset = null;
+        }
+
+        if (!key) {
+            this.onStatusChange?.('idle', 'API キー未設定');
+            return false;
+        }
+
+        this.onStatusChange?.('loading', 'Google Earth 3D 読み込み中...');
+
+        try {
+            const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
+            const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
+                showCreditsOnScreen: true,
+                maximumScreenSpaceError: 4,
+                dynamicScreenSpaceError: true,
+                dynamicScreenSpaceErrorDensity: 0.00278,
+                dynamicScreenSpaceErrorFactor: 2.0,
+                dynamicScreenSpaceErrorHeightFalloff: 0.25,
+                skipLevelOfDetail: true,
+                preferLeaves: true
+            });
+
+            if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
+                tileset.destroy();
+                return false;
+            }
+
+            this.tileset = this.viewer.scene.primitives.add(tileset);
+            this.onStatusChange?.('ok', 'Google Earth 3D 稼働中 (HD)');
+
+            tileset.initialTilesLoaded.addEventListener(() => {
+                this.onTilesReady?.();
+            });
+            return true;
+        } catch (err) {
+            console.error('Google Photorealistic 3D Tiles load failed:', err);
+            const msg = String(err?.message || err || '');
+            if (msg.includes('403')) {
+                this.onStatusChange?.('error', '403: Map Tiles API 未有効 or キー制限');
+            } else if (msg.includes('400')) {
+                this.onStatusChange?.('error', '400: API キーが無効です');
+            } else {
+                this.onStatusChange?.('error', '読込エラー: キー・通信を確認してください');
+            }
+            return false;
+        }
+    }
+}

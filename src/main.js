@@ -65,8 +65,7 @@ class App {
             onBleConnect: (mode) => this.connectBle(mode),
             onBleDisconnect: () => this.bleManager.disconnect(),
             onSelectPreset: (url) => this.loadDefaultGPX(url),
-            onLoadGpxFile: (file) => this.loadGPXFile(file),
-            onRequestGsiDem: () => this.applyGsiDem()
+            onLoadGpxFile: (file) => this.loadGPXFile(file)
         });
 
         // 2. 標高プロファイル Canvas & 3D マップ
@@ -74,19 +73,25 @@ class App {
         this.chart.setCourse(this.course);
 
         const startState = this.currentState();
-        this.mapView = new MapViewController(
-            'map',
-            startState,
-            (params) => this.ui.syncCameraParams(params),
-            (status, msg) => this.ui.updateGoogleApiStatus(status, msg)
-        );
+        this.mapView = new MapViewController('map', startState, {
+            onCameraChange: (params) => this.ui.syncCameraParams(params),
+            onApiStatusChange: (status, msg) => this.ui.updateGoogleApiStatus(status, msg),
+            onElevationUpdated: (course) => {
+                if (this.course !== course) return;
+                this.ui.updateCourseMeta(course, this.currentProgress);
+                this.chart.setCourse(course);
+                this.updateState(this.currentProgress);
+            }
+        });
         this.mapView.setCourse(this.course, startState);
 
-        // 保存済みの Google Map Tiles API キーがあれば起動時に自動適用
+        // 保存済みの Google Map Tiles API キーがあれば自動起動、なければ設定案内バナーを表示
         const savedGoogleKey = (localStorage.getItem('aerovelo_google_3d_key') || '').trim();
         if (savedGoogleKey) {
             this.ui.setGoogleApiKeyValue(savedGoogleKey);
             this.mapView.setGoogleApiKey(savedGoogleKey);
+        } else {
+            this.ui.updateGoogleApiStatus('idle', 'API キー未設定');
         }
 
         // 3. イベント配線 & メインループ開始
@@ -136,18 +141,14 @@ class App {
         this.mapView.setCourse(this.course, this.currentState());
         this.updateState(0.0);
 
-        // 橋・トンネル認識と標高DEM同期を実行（端部直線高度維持を含む）
-        (async () => {
-            try {
-                await activeCourse.syncElevations();
-            } catch (err) {
-                console.warn('Elevation sync skipped:', err);
-            }
-        })().then(() => {
+        // OSM 橋・トンネル認識を実行し、完了後に Tile API 高度と再同期
+        activeCourse.loadOsmStructures().catch((err) => {
+            console.warn('OSM structure lookup skipped:', err);
+        }).then(() => {
             if (this.course !== activeCourse) return;
             this.ui.updateCourseMeta(this.course, this.currentProgress);
             this.chart.setCourse(this.course);
-            this.mapView.setCourse(this.course, null);
+            this.mapView.syncCourseElevations();
             this.updateState(this.currentProgress);
         });
     }
@@ -173,21 +174,6 @@ class App {
             }
         };
         reader.readAsText(file);
-    }
-
-    async applyGsiDem() {
-        try {
-            this.ui.setGsiLoading(true, 0);
-            await this.course.recalculateWithGSI10m((pct) => this.ui.setGsiLoading(true, pct));
-            this.ui.updateCourseMeta(this.course, this.currentProgress);
-            this.chart.setCourse(this.course);
-            this.mapView.setCourse(this.course, null);
-            this.updateState(this.currentProgress);
-        } catch (err) {
-            console.error('GSI DEM error:', err);
-            alert(`10mメッシュ標高の取得に失敗しました: ${err.message}`);
-            this.ui.updateCourseMeta(this.course, this.currentProgress);
-        }
     }
 
     // --- State & Load Control ---

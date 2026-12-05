@@ -407,4 +407,15 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .cesium-credits-bar a { color: rgba(255, 255, 255, 0.78) !important; }
 
+/* API キー未設定時の画面中央ガイドバナー */
+.api-key-required-banner {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 15; padding: 14px 20px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(0, 240, 255, 0.35); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7);
+    text-align: center; pointer-events: none;
+}
+.api-banner-title { font-size: 0.85rem; font-weight: 700; color: #f8fafc; margin-bottom: 4px; }
+.api-banner-desc { font-size: 0.68rem; color: #94a3b8; }
+
 

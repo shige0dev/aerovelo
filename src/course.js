@@ -1,11 +1,12 @@
 /**
  * GeoCourseManager
- * 3D Route Interpolation, Distance, Bearing, and Road-Grade Calculation Engine
+ * Course distance interpolation, OSM structure lookup, and state/slope sampling.
+ * Elevation values are updated exclusively via applyTileElevations() from elevation-pipeline.js.
  */
 
 import { clamp, lerp, haversineDistance, calcBearing } from './utils.js';
-import { fetchGsiDem10mElevations, fetchTerrainDemElevations } from './dem-service.js';
 import { fetchOsmStructures } from './osm-structures.js';
+import { JAPAN_GEOID_OFFSET, smoothMovingAverage, linearizeStructures } from './elevation-pipeline.js';
 
 export const DEFAULT_LAKE_ROUTE = [
     { lon: 138.5830, lat: 35.4740, alt: 902 },
@@ -30,70 +31,20 @@ export class GeoCourseManager {
         this.osmStructuresChecked = false;
         this.osmStatus = 'pending';
         this.osmSource = '';
-        this.rawSamples = [];
         this.interpolatedPoints = [];
         this.totalDistance = 0;
         this.cumDistances = [];
-        this.isGsiCorrected = false;
+        this.isTileSynced = false;
         this.initInterpolation();
     }
 
-    isWithinJapan() {
-        const p0 = this.rawWaypoints?.[0];
-        return !!p0 && p0.lat >= 20 && p0.lat <= 46 && p0.lon >= 122 && p0.lon <= 154;
-    }
-
     /**
-     * 3D地形DEM（日本: 国土地理院 10m、海外: AWS 30m）とコース標高を同期
-     */
-    async syncElevations({ forceGsi = false, onProgress = null } = {}) {
-        if (this.isGsiCorrected && !forceGsi) return false;
-        if (forceGsi && !this.isWithinJapan()) {
-            throw new Error('国土地理院の標高メッシュは日本国内のコースのみ対応しています。');
-        }
-
-        // 1. 先に橋・トンネルを取得し、完了を確認する
-        await this.loadOsmStructures();
-
-        // 2. DEM 標高を取得
-        let elevations = null;
-        let isGsi = false;
-
-        if (this.isWithinJapan()) {
-            const res = await fetchGsiDem10mElevations(this.rawSamples, onProgress);
-            if (res && res.elevations) {
-                elevations = res.elevations;
-                isGsi = true;
-            }
-        }
-
-        if (!elevations && !forceGsi) {
-            elevations = await fetchTerrainDemElevations(this.rawSamples);
-        }
-
-        if (!elevations) {
-            if (forceGsi) throw new Error('国土地理院 10mメッシュの取得に失敗しました。');
-            return false;
-        }
-
-        // 3. 橋・トンネル範囲の端部直線化を含む高度補正を実行
-        this.rawSamples = this.rawSamples.map((s, i) => ({ ...s, alt: elevations[i] }));
-        this.applyRoadGradeSmoothing(this.rawSamples);
-        this.isGsiCorrected = isGsi;
-        return true;
-    }
-
-    recalculateWithGSI10m(onProgress = null) {
-        return this.syncElevations({ forceGsi: true, onProgress });
-    }
-
-    /**
-     * OpenStreetMap 公式 API から橋・トンネル区間を取得する
+     * OpenStreetMap から橋・トンネル区間を取得する
      */
     async loadOsmStructures() {
         if (this.osmStructuresChecked) return true;
         this.osmStructuresChecked = true;
-        const res = await fetchOsmStructures(this.rawSamples);
+        const res = await fetchOsmStructures(this.interpolatedPoints);
         if (!res) {
             this.osmStructuresChecked = false;
             this.osmStatus = 'error';
@@ -101,15 +52,28 @@ export class GeoCourseManager {
         }
         this.osmStatus = 'ok';
         this.osmSource = res.source || 'OSM API v0.6';
-
         this.structureRanges = GeoCourseManager.mergeStructureRanges(res.ranges || []);
-        this.applyRoadGradeSmoothing(this.rawSamples);
+
+        // 現在の高度配列へブリッジ前後 30m 直線化を即反映
+        const alts = Float64Array.from(this.interpolatedPoints, (p) => p.ellipAlt);
+        linearizeStructures(this.interpolatedPoints, alts, this.structureRanges, this.totalDistance, 30);
+        this.applyTileElevations(alts, this.isTileSynced);
         return true;
     }
 
     /**
-     * 橋・トンネル区間リストを距離順に整列し、重複・近接する同種区間を結合する
+     * elevation-pipeline.js で確定した Google 3D Tiles 基準の楕円体高配列を全点へ適用
      */
+    applyTileElevations(ellipAlts, markSynced = true) {
+        if (!ellipAlts || ellipAlts.length !== this.interpolatedPoints.length) return;
+        for (let i = 0; i < ellipAlts.length; i++) {
+            const eAlt = ellipAlts[i];
+            this.interpolatedPoints[i].ellipAlt = eAlt;
+            this.interpolatedPoints[i].alt = eAlt - JAPAN_GEOID_OFFSET;
+        }
+        if (markSynced) this.isTileSynced = true;
+    }
+
     static mergeStructureRanges(ranges) {
         const valid = (ranges || []).filter((r) => r && r.d1 > r.d0);
         if (!valid.length) return [];
@@ -120,7 +84,6 @@ export class GeoCourseManager {
             const prev = merged[merged.length - 1];
             const maxLen = cur.type === 'bridge' ? 1500 : 5000;
             const candidateEnd = Math.max(prev.d1, cur.d1);
-            // 前後30m（計60m）の直線化範囲が重複・隣接する同種構造物は1つの区間に結合（最大長上限内）
             if (cur.type === prev.type && cur.d0 <= prev.d1 + 60 && (candidateEnd - prev.d0) <= maxLen) {
                 prev.d1 = candidateEnd;
                 if (!prev.name && cur.name) prev.name = cur.name;
@@ -131,9 +94,6 @@ export class GeoCourseManager {
         return merged;
     }
 
-    /**
-     * 検出された BRIDGE / TUNNEL の集計情報を返す
-     */
     getStructureSummary() {
         const bridges = (this.structureRanges || []).filter((r) => r.type === 'bridge');
         const tunnels = (this.structureRanges || []).filter((r) => r.type === 'tunnel');
@@ -159,7 +119,7 @@ export class GeoCourseManager {
         this.structureRanges = [];
 
         const SAMPLES = Math.min(4000, Math.max(1000, Math.round(total / 5)));
-        this.rawSamples = [];
+        const pts = [];
         let segIdx = 0;
 
         for (let i = 0; i <= SAMPLES; i++) {
@@ -170,212 +130,72 @@ export class GeoCourseManager {
             const d0 = this.cumDistances[segIdx], d1 = this.cumDistances[segIdx + 1];
             const r = d1 > d0 ? (targetDist - d0) / (d1 - d0) : 0;
             const p0 = this.rawWaypoints[segIdx], p1 = this.rawWaypoints[segIdx + 1];
-            this.rawSamples.push({
+            const alt = lerp(p0.alt, p1.alt, r);
+            pts.push({
                 dist: targetDist,
                 lon: lerp(p0.lon, p1.lon, r),
                 lat: lerp(p0.lat, p1.lat, r),
-                alt: lerp(p0.alt, p1.alt, r)
+                alt,
+                ellipAlt: alt + JAPAN_GEOID_OFFSET
             });
         }
 
-        this.applyRoadGradeSmoothing(this.rawSamples);
+        // Tile API 実測前の初期仮高度にも 100m 移動平均を適用
+        const initialEllip = smoothMovingAverage(pts, Float64Array.from(pts, (p) => p.ellipAlt), 50);
+        for (let i = 0; i < pts.length; i++) {
+            pts[i].ellipAlt = initialEllip[i];
+            pts[i].alt = initialEllip[i] - JAPAN_GEOID_OFFSET;
+        }
+        this.interpolatedPoints = pts;
     }
 
     /**
-     * 高度データ自体の平滑化（ガウシアン加重移動平均、全幅 300m）
-     * 10mメッシュ特有の法面・崖ノイズを除去し、高度グラフと道路メッシュの高さを滑らかに均す
-     */
-    smoothElevations(samples, alts, halfWindowMeters = 150) {
-        const n = samples.length;
-        const orig = Float64Array.from(alts);
-        const sigma = halfWindowMeters / 3.0; // 3σ = 150m (全幅 300m)
-        const twoSigmaSq = 2.0 * sigma * sigma;
-
-        for (let i = 0; i < n; i++) {
-            const curDist = samples[i].dist;
-            let weightSum = 0.0;
-            let valSum = 0.0;
-
-            // 手前方向
-            for (let j = i; j >= 0; j--) {
-                const diff = curDist - samples[j].dist;
-                if (diff > halfWindowMeters) break;
-                const w = Math.exp(-(diff * diff) / twoSigmaSq);
-                valSum += orig[j] * w;
-                weightSum += w;
-            }
-
-            // 先方向
-            for (let j = i + 1; j < n; j++) {
-                const diff = samples[j].dist - curDist;
-                if (diff > halfWindowMeters) break;
-                const w = Math.exp(-(diff * diff) / twoSigmaSq);
-                valSum += orig[j] * w;
-                weightSum += w;
-            }
-
-            alts[i] = weightSum > 0 ? valSum / weightSum : orig[i];
-        }
-    }
-
-    /**
-     * 補正された高度算出
-     * 10mメッシュから計算した標高を全幅300mで平滑化し、橋・トンネル区間を端部直線で結ぶ
-     */
-    applyRoadGradeSmoothing(samples) {
-        const count = samples.length - 1;
-        if (count < 2) {
-            this.interpolatedPoints = samples.slice();
-            return;
-        }
-
-        const alts = Float64Array.from(samples, (s) => s.alt);
-
-        // 1. 高度データ自体の平滑化（全幅300m、ガウシアン加重移動平均）
-        this.smoothElevations(samples, alts, 150);
-
-        // 2. 橋・トンネル区間のみ、入口〜出口の端部路面標高（前後30m外側含む）を記録して直線で結ぶ
-        this.linearizeStructures(samples, alts);
-
-        for (let i = 0; i <= count; i++) {
-            samples[i].alt = alts[i];
-        }
-
-        this.interpolatedPoints = samples.map((s, idx) => ({
-            dist: s.dist,
-            lon: s.lon,
-            lat: s.lat,
-            alt: alts[idx]
-        }));
-    }
-
-    /**
-     * 橋・トンネル区間の標高を、端点よりも前後30m外側の地点の高さに合わせ、その間を直線で結ぶ
-     */
-    linearizeStructures(samples, alts) {
-        const ranges = this.structureRanges || [];
-        if (!ranges.length) return;
-        const n = samples.length;
-        const orig = Float64Array.from(alts);
-        const OFFSET = 30; // 端点よりも前後30m外まで含める
-
-        const sampleAltAt = (targetD) => {
-            let closestIdx = 0;
-            let minDiff = Infinity;
-            for (let i = 0; i < n; i++) {
-                const diff = Math.abs(samples[i].dist - targetD);
-                if (diff < minDiff) {
-                    minDiff = diff;
-                    closestIdx = i;
-                }
-            }
-            return orig[closestIdx];
-        };
-
-        for (const r of ranges) {
-            const { d0, d1 } = r;
-            const maxAllowedLen = r.type === 'bridge' ? 1500 : 5000;
-            // 異常に長い構造物（またはコース全長の25%超）は直線化補正をスキップ
-            if ((d1 - d0) > maxAllowedLen || (d1 - d0) > this.totalDistance * 0.25) {
-                console.warn(`[linearizeStructures] Structure length ${Math.round(d1 - d0)}m exceeds limit (${maxAllowedLen}m), skipping.`, r);
-                continue;
-            }
-
-            const extD0 = Math.max(0, d0 - OFFSET);
-            const extD1 = Math.min(this.totalDistance, d1 + OFFSET);
-            if (extD1 <= extD0) continue;
-
-            // 前後30m外側の端の高さ
-            const a0 = sampleAltAt(extD0);
-            const a1 = sampleAltAt(extD1);
-            r.alt0 = a0;
-            r.alt1 = a1;
-            r.extD0 = extD0;
-            r.extD1 = extD1;
-
-            // 前後30m外まで含めた全区間を端部直線で上書き
-            for (let i = 0; i < n; i++) {
-                const d = samples[i].dist;
-                if (d >= extD0 && d <= extD1) {
-                    const t = (d - extD0) / (extD1 - extD0);
-                    alts[i] = a0 + (a1 - a0) * clamp(t, 0, 1);
-                }
-            }
-        }
-    }
-
-    /**
-     * 指定距離の補間点（lon, lat, alt）を取得
-     * 構造物区間（前後30m外側含む）では端部直線高度を返し、通常区間では平滑化DEM標高を返す
+     * 指定距離の補間点（lon, lat, alt, ellipAlt）を取得
      */
     sampleAtDist(targetDist) {
         const clampedDist = clamp(targetDist, 0, this.totalDistance);
         const pts = this.interpolatedPoints;
         const sampleCount = pts.length - 1;
+        if (sampleCount <= 0) {
+            const p = pts[0] || { dist: 0, lon: 0, lat: 0, alt: 0, ellipAlt: JAPAN_GEOID_OFFSET };
+            return { ...p };
+        }
         const exactIdx = (clampedDist / (this.totalDistance || 1)) * sampleCount;
         const idx = clamp(Math.floor(exactIdx), 0, sampleCount - 1);
         const r = exactIdx - idx;
         const pA = pts[idx], pB = pts[idx + 1];
 
-        // 橋・トンネル区間内であれば、前後30m外側の高さを維持した直線標高を返す
-        const struct = this.getStructureAtDist(clampedDist);
-        let alt;
-        if (struct && struct.alt0 != null && struct.alt1 != null) {
-            const d0 = struct.extD0 ?? struct.d0;
-            const d1 = struct.extD1 ?? struct.d1;
-            if (d1 > d0) {
-                const t = clamp((clampedDist - d0) / (d1 - d0), 0, 1);
-                alt = struct.alt0 + (struct.alt1 - struct.alt0) * t;
-            } else {
-                alt = lerp(pA.alt, pB.alt, r);
-            }
-        } else {
-            alt = lerp(pA.alt, pB.alt, r);
-        }
-
         return {
             dist: clampedDist,
             lon: lerp(pA.lon, pB.lon, r),
             lat: lerp(pA.lat, pB.lat, r),
-            alt
+            alt: lerp(pA.alt, pB.alt, r),
+            ellipAlt: lerp(pA.ellipAlt, pB.ellipAlt, r)
         };
     }
 
     /**
-     * 指定距離地点における勾配（%）を算出
-     * 平均範囲300m（前後150m、30m刻み、計11点）の高度から均等重み線形回帰トレンド勾配を計算
-     * 大局的な標高トレンドを捉え、局所的な起伏や走行ラインのブレを完全に吸収
+     * 指定距離地点における勾配（%）を算出（±150m 均等重み線形回帰、構造物区間は端部直線勾配）
      */
     getSlopeAtDist(targetDist) {
         const clampedDist = clamp(targetDist, 0, this.totalDistance);
         const struct = this.getStructureAtDist(clampedDist);
-        if (struct && struct.d1 - struct.d0 > 2) {
-            const s0 = this.sampleAtDist(struct.d0);
-            const s1 = this.sampleAtDist(struct.d1);
-            return Math.round(((s1.alt - s0.alt) / (struct.d1 - struct.d0)) * 1000) / 10;
+        if (struct && (struct.extD1 ?? struct.d1) - (struct.extD0 ?? struct.d0) > 2) {
+            const d0 = struct.extD0 ?? struct.d0;
+            const d1 = struct.extD1 ?? struct.d1;
+            const s0 = this.sampleAtDist(d0);
+            const s1 = this.sampleAtDist(d1);
+            return Math.round(((s1.alt - s0.alt) / (d1 - d0)) * 1000) / 10;
         }
 
-        // 平均範囲300m（前後150m、30m刻み計11点）の均等重み最小二乗線形回帰トレンド
-        // 相対距離: ±30m, ±60m, ±90m, ±120m, ±150m の標高差から大局的な勾配を導出
         const d = clampedDist;
-        const h_m150 = this.sampleAtDist(d - 150).alt;
-        const h_m120 = this.sampleAtDist(d - 120).alt;
-        const h_m90  = this.sampleAtDist(d - 90).alt;
-        const h_m60  = this.sampleAtDist(d - 60).alt;
-        const h_m30  = this.sampleAtDist(d - 30).alt;
-        const h_p30  = this.sampleAtDist(d + 30).alt;
-        const h_p60  = this.sampleAtDist(d + 60).alt;
-        const h_p90  = this.sampleAtDist(d + 90).alt;
-        const h_p120 = this.sampleAtDist(d + 120).alt;
-        const h_p150 = this.sampleAtDist(d + 150).alt;
+        const num =
+            1.0 * (this.sampleAtDist(d + 30).alt  - this.sampleAtDist(d - 30).alt) +
+            2.0 * (this.sampleAtDist(d + 60).alt  - this.sampleAtDist(d - 60).alt) +
+            3.0 * (this.sampleAtDist(d + 90).alt  - this.sampleAtDist(d - 90).alt) +
+            4.0 * (this.sampleAtDist(d + 120).alt - this.sampleAtDist(d - 120).alt) +
+            5.0 * (this.sampleAtDist(d + 150).alt - this.sampleAtDist(d - 150).alt);
 
-        const num = 1.0 * (h_p30  - h_m30) +
-                    2.0 * (h_p60  - h_m60) +
-                    3.0 * (h_p90  - h_m90) +
-                    4.0 * (h_p120 - h_m120) +
-                    5.0 * (h_p150 - h_m150);
-
-        // 分母定数 33.0 (99,000 / (100 * 30)) により数学的に 100% 正確な傾き（%）を導出
         return Math.round((num / 33.0) * 10) / 10;
     }
 
@@ -384,13 +204,12 @@ export class GeoCourseManager {
         const dist = u * this.totalDistance;
         const cur = this.sampleAtDist(dist);
 
-        // 方位角（Bearing）: 速度 (m) × 個別倍率に応じた前後ベクトル（0の場合は現在地に一致）
         const v = Math.max(1, speedKmh);
         const fwdDist = v * Math.max(0, fwdMult);
         const bwdDist = v * Math.max(0, bwdMult);
 
-        let p0 = bwdDist === 0 ? cur : this.sampleAtDist(dist - bwdDist);
-        let p1 = fwdDist === 0 ? cur : this.sampleAtDist(dist + fwdDist);
+        const p0 = bwdDist === 0 ? cur : this.sampleAtDist(dist - bwdDist);
+        const p1 = fwdDist === 0 ? cur : this.sampleAtDist(dist + fwdDist);
         let b0 = p0, b1 = p1;
 
         if (b1.dist <= b0.dist) {
@@ -399,19 +218,18 @@ export class GeoCourseManager {
             b1 = this.sampleAtDist(Math.min(this.totalDistance, b0.dist + span));
         }
 
-        const slope = this.getSlopeAtDist(dist);
-
         return {
             u,
             distance: dist,
             lon: cur.lon,
             lat: cur.lat,
             alt: cur.alt,
+            ellipAlt: cur.ellipAlt,
             bearing: calcBearing(b0.lon, b0.lat, b1.lon, b1.lat),
-            slope,
+            slope: this.getSlopeAtDist(dist),
             structure: this.getStructureAtDist(dist),
-            fwdPoint: { lon: p1.lon, lat: p1.lat },
-            bwdPoint: { lon: p0.lon, lat: p0.lat }
+            fwdPoint: { lon: p1.lon, lat: p1.lat, ellipAlt: p1.ellipAlt },
+            bwdPoint: { lon: p0.lon, lat: p0.lat, ellipAlt: p0.ellipAlt }
         };
     }
 
@@ -424,26 +242,5 @@ export class GeoCourseManager {
             if (dist >= d0 && dist <= d1) return r;
         }
         return null;
-    }
-
-    /**
-     * 勾配をもとに RGB [r, g, b] (各 0.0 ~ 1.0) に変換
-     * 標準 (0%) : 白 [1.0, 1.0, 1.0]
-     * 上り (+)  : 赤 [1.0, 0.0, 0.0] (0.5% ごとに彩度が高くなり、+16% 以上で MAX)
-     * 下り (-)  : 青 [0.0, 0.0, 1.0] (0.5% ごとに彩度が高くなり、-16% 以下で MAX)
-     */
-    static slopeToRgb(slope) {
-        const absSlope = Math.abs(slope || 0);
-        // 0.5% 刻みでステップ化（0% ~ 16% で 32 段階、16% 越えで MAX）
-        const stepped = Math.min(16.0, Math.floor(absSlope / 0.5) * 0.5);
-        const t = clamp(stepped / 16.0, 0.0, 1.0);
-
-        if (t === 0) return [1.0, 1.0, 1.0];
-        if (slope > 0) {
-            // 上り: 白 -> 赤
-            return [1.0, 1.0 - t, 1.0 - t];
-        }
-        // 下り: 白 -> 青
-        return [1.0 - t, 1.0 - t, 1.0];
     }
 }

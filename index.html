@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.0.6">
+    <link rel="stylesheet" href="style.css?v=3.1.0">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -18,12 +18,16 @@
     <!-- Fullscreen 3D Map Container -->
     <div id="map"></div>
     <div id="cesium-credits" class="cesium-credits-bar"></div>
+    <div id="api-key-required-banner" class="api-key-required-banner" style="display: none;">
+        <div class="api-banner-title">🌍 Google Earth 3D Map API キー未設定</div>
+        <div class="api-banner-desc">右上の ⚙️ 設定から Google Map Tiles API キーを入力してください</div>
+    </div>
 
     <!-- 画面最上段バー: タイトル, コース名(クリックでコース選定), アクション (⚙️ 🎥 ⛶) -->
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.0.6</span>
+            <span class="version-badge" id="app-version">v3.1.0</span>
         </div>
         <div class="top-course-group">
             <span id="course-name-display" class="top-course-title" title="クリックでコース選定・標高補正">読み込み中...</span>
@@ -116,15 +120,6 @@
                 <button type="button" id="cam-free" class="btn toggle mini-cam-free">FREE</button>
             </div>
         </div>
-        <div class="camera-layer-box">
-            <div class="label-row">
-                <div class="label-with-btn">
-                    <label>3D Earth</label>
-                    <button type="button" id="btn-toggle-3d-earth" class="btn mini-cam-free marker-toggle-btn active" title="Google Earth Photorealistic 3D Tiles 表示切替">SHOW</button>
-                </div>
-                <span id="cam-earth-mode-val" class="sub-val">HD</span>
-            </div>
-        </div>
         <div id="camera-adjust-box" class="camera-adjust-box">
             <div class="label-row" style="margin-bottom: 2px;">
                 <label for="cam-smooth-slider">Smooth</label>
@@ -205,12 +200,6 @@
                     <button type="button" id="btn-browse" class="action-item action-btn">FILE</button>
                     <a href="https://gpx-edit-pro.ovh/editeur-gpx/?lang=ja" target="_blank" rel="noopener noreferrer" class="action-item action-link">WEB Editor</a>
                 </div>
-                <div class="gsi-row">
-                    <button type="button" id="btn-gsi-dem" class="gsi-btn" title="国土地理院 10mメッシュ(DEM10B)データ＋OSM橋・トンネル情報で標高と斜度を精密再計算">
-                        <span class="gsi-indicator"></span>
-                        <span id="gsi-btn-text">10mメッシュ標高で補正</span>
-                    </button>
-                </div>
                 <!-- 認識したブリッジ・トンネル数の表示 -->
                 <div id="structure-summary-row" class="structure-summary-box">
                     <span id="structure-summary-text">🌉 Bridge: 0 / 🚇 Tunnel: 0</span>
@@ -290,11 +279,11 @@
                     <input type="password" id="google-api-key-input" class="api-key-input" placeholder="Map Tiles API Key" autocomplete="off" spellcheck="false" title="Google Maps Platform (Map Tiles API) キーを入力（空欄で適用すると解除）">
                     <button type="button" id="btn-apply-google-key" class="btn primary mini-apply-btn">適用</button>
                 </div>
-                <div id="google-key-status" class="api-key-status">未設定 (衛星写真モード)</div>
+                <div id="google-key-status" class="api-key-status">API キー未設定</div>
             </div>
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.0.6"></script>
+    <script type="module" src="src/main.js?v=3.1.0"></script>
 </body>
 </html>
