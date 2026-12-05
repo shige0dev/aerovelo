@@ -40,7 +40,12 @@ export class CesiumEngine {
             vrButton: false,
             creditContainer: document.getElementById('cesium-credits') || undefined,
             useBrowserRecommendedResolution: false,
-            msaaSamples: 1,
+            msaaSamples: 4,
+            contextOptions: {
+                webgl: {
+                    powerPreference: 'high-performance'
+                }
+            },
             requestRenderMode: false
         });
 
@@ -53,17 +58,17 @@ export class CesiumEngine {
         scene.skyBox.show = false;
         scene.sun.show = false;
         scene.moon.show = false;
-        scene.fog.enabled = false;
+        scene.fog.enabled = true;
         scene.highDynamicRange = false;
         if (scene.postProcessStages?.fxaa) {
-            scene.postProcessStages.fxaa.enabled = false; // ポストプロセスパスを省いてFPS優先
+            scene.postProcessStages.fxaa.enabled = true;
         }
         scene.screenSpaceCameraController.enableInputs = false;
     }
 
     syncResolutionScale() {
         if (this.viewer && !this.viewer.isDestroyed()) {
-            this.viewer.resolutionScale = 1.0;
+            this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 1.5);
         }
     }
 
@@ -100,14 +105,14 @@ export class CesiumEngine {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 16,
+                maximumScreenSpaceError: 8,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
-                dynamicScreenSpaceErrorFactor: 4.0,
+                dynamicScreenSpaceErrorFactor: 2.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true,
-                foveatedScreenSpaceError: true,
+                foveatedScreenSpaceError: false,
                 cullRequestsWhileMoving: true,
                 cullRequestsWhileMovingMultiplier: 60.0,
                 loadSiblings: false
