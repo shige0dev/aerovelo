@@ -1,0 +1,124 @@
+/* ========================================================
+   AeroVelo Base Design Tokens & Common UI Components
+   ======================================================== */
+:root {
+    --bg: #0b0f19;
+    --glass-bg: rgba(15, 23, 42, 0.88);
+    --glass-bg-soft: rgba(15, 23, 42, 0.42);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-blur: blur(10px);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #00f0ff;
+    --accent-glow: rgba(0, 240, 255, 0.35);
+    --climb: #ef4444;
+    --flat: #10b981;
+    --descent: #3b82f6;
+    --font-mono: "SF Mono", Monaco, Consolas, "Courier New", monospace;
+
+    /* 統一フォントスケール (4段階) */
+    --text-xs: 0.48rem;
+    --text-sm: 0.58rem;
+    --text-md: 0.65rem;
+    --text-lg: 0.72rem;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    overflow: hidden; width: 100vw; height: 100vh;
+}
+
+#map { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; touch-action: none; }
+@keyframes pulse { 0% { transform: scale(0.6); opacity: 1; } 100% { transform: scale(2.0); opacity: 0; } }
+
+/* 共通ラベル行 */
+.label-row { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-md); color: var(--muted); }
+.label-with-btn { display: flex; align-items: center; gap: 4px; }
+.sub-val { font-size: var(--text-md); font-weight: 700; color: var(--accent); font-family: var(--font-mono); }
+
+/* 共通アクションボタン (.btn 系) */
+.btn, .icon-btn, .action-item, .ble-btn, .mini-scan-btn {
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 4px; cursor: pointer; line-height: 1; white-space: nowrap;
+    text-decoration: none; border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.08); color: var(--text);
+    transition: all 0.15s ease;
+}
+.btn, .action-item, .mini-scan-btn {
+    flex: 1; padding: 3px 6px; min-height: 20px; font-size: var(--text-sm); font-weight: 600;
+}
+.btn:hover, .action-item:hover, .icon-btn:hover {
+    border-color: rgba(255, 255, 255, 0.32); color: #fff;
+}
+.icon-btn { color: var(--muted); font-size: var(--text-lg); width: 20px; height: 18px; border-radius: 3px; }
+.icon-btn:hover, .icon-btn.active {
+    background: rgba(0, 240, 255, 0.2); border-color: var(--accent); color: #fff; box-shadow: 0 0 6px var(--accent-glow);
+}
+
+/* 共通チップ・トグルボタン (FREE / SHOW / Manual / AutoRun) */
+.btn.toggle, .btn.marker-toggle-btn, .hud-manual-btn, .canvas-autorun-btn {
+    flex: none; border-radius: 3px; cursor: pointer; line-height: 1.1; font-weight: 700;
+    background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.14); transition: all 0.15s ease;
+}
+.btn.toggle, .btn.marker-toggle-btn { min-height: 16px; padding: 1px 5px; font-size: var(--text-xs); }
+.btn.toggle:hover, .btn.marker-toggle-btn:hover, .hud-manual-btn:hover {
+    color: rgba(255, 255, 255, 0.85); border-color: rgba(255, 255, 255, 0.32);
+}
+.btn.toggle.active, .btn.marker-toggle-btn.active {
+    background: rgba(0, 240, 255, 0.25); border-color: var(--accent);
+    color: #ffffff; box-shadow: 0 0 6px var(--accent-glow);
+}
+
+/* 共通セグメントタブ (センサー3連 / 高度ソース2連) */
+.ble-mode-tabs, .elev-mode-tabs {
+    display: grid; gap: 3px; background: rgba(0, 0, 0, 0.35);
+    padding: 2px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ble-mode-tabs { grid-template-columns: repeat(3, 1fr); }
+.elev-mode-tabs { grid-template-columns: repeat(2, 1fr); margin-top: 2px; }
+.ble-mode-tab {
+    display: flex; align-items: center; justify-content: center;
+    padding: 4px 2px; font-size: var(--text-sm); font-weight: 600;
+    color: rgba(255, 255, 255, 0.32); background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 4px;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+}
+.ble-mode-tab:hover { color: rgba(255, 255, 255, 0.68); background: rgba(255, 255, 255, 0.05); }
+.ble-mode-tab.active {
+    background: rgba(0, 240, 255, 0.25); border-color: var(--accent);
+    color: #ffffff; font-weight: 700; box-shadow: 0 0 8px var(--accent-glow);
+}
+
+/* 共通スライダー */
+input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
+    background: rgba(255, 255, 255, 0.15); border-radius: 2px; outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 12px; height: 12px; background: var(--accent);
+    border-radius: 50%; cursor: pointer; box-shadow: 0 0 6px var(--accent-glow);
+}
+
+/* CesiumJS クレジット表示 & API未設定ガイドバナー */
+.cesium-credits-bar {
+    position: absolute; right: 6px; bottom: 84px; z-index: 6; max-width: 65vw;
+    font-size: var(--text-xs); color: rgba(255, 255, 255, 0.72);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+}
+.cesium-credits-bar .cesium-widget-credits { position: static !important; display: flex !important; align-items: center; gap: 6px; margin: 0 !important; padding: 0 !important; }
+.cesium-credits-bar .cesium-credit-logoContainer img { max-height: 14px !important; width: auto !important; opacity: 0.85; }
+.cesium-credits-bar .cesium-credit-textContainer { font-size: var(--text-xs) !important; color: rgba(255, 255, 255, 0.65) !important; }
+.cesium-credits-bar a { color: rgba(255, 255, 255, 0.78) !important; }
+
+.api-key-required-banner {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 15; padding: 14px 20px; border-radius: 10px; text-align: center; pointer-events: none;
+    background: var(--glass-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid rgba(0, 240, 255, 0.35); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7);
+}
+.api-banner-title { font-size: 0.85rem; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+.api-banner-desc { font-size: var(--text-md); color: var(--muted); }
