@@ -268,15 +268,17 @@ export class MapViewController {
         this.routeEntities = [];
 
         // 3D 地形・Google 3D Tiles 表面に完全密着するルートラインを描画
+        // ※ GeoCourseManager の補間済み点列は course.interpolatedPoints
         // ※ GroundPolyline は PolylineOutline 非対応かつ連続重複点で生成失敗するため、
-        //    重複点を間引いた上で単色 ColorMaterialProperty (白枠＋シアン本体) の2層で描画する
-        const pts = course.points || [];
+        //    近接重複点を間引いた上で単色 ColorMaterialProperty (白枠＋シアン本体) の2層で描画する
+        const pts = course.interpolatedPoints || course.rawWaypoints || [];
         const flatDegrees = [];
         let prevLon = null;
         let prevLat = null;
         for (let i = 0; i < pts.length; i++) {
             const { lon, lat } = pts[i];
-            if (prevLon !== null && Math.abs(lon - prevLon) < 1e-6 && Math.abs(lat - prevLat) < 1e-6) {
+            const isLast = i === pts.length - 1;
+            if (!isLast && prevLon !== null && Math.abs(lon - prevLon) < 2e-5 && Math.abs(lat - prevLat) < 2e-5) {
                 continue;
             }
             flatDegrees.push(lon, lat);
