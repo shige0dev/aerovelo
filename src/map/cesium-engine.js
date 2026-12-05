@@ -102,11 +102,9 @@ export class CesiumEngine {
                 dynamicScreenSpaceErrorDensity: 0.00278,
                 dynamicScreenSpaceErrorFactor: 2.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
-                skipLevelOfDetail: false,
-                foveatedScreenSpaceError: false,
-                cullRequestsWhileMoving: false,
-                cacheBytes: 1024 * 1024 * 1024,
-                maximumCacheOverflowBytes: 512 * 1024 * 1024
+                skipLevelOfDetail: true,
+                preferLeaves: true,
+                foveatedScreenSpaceError: false
             });
 
             if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
