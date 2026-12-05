@@ -233,7 +233,21 @@ export class MapViewController {
 
             this.onApiStatusChange?.('ok', 'Google Earth 3D 稼働中 (HD)');
 
+            // 初回 3D タイル読み込み完了時にブリッジ両端の実測高度とマーカーを再同期
+            tileset.initialTilesLoaded.addEventListener(() => {
+                if (this.currentCourse) {
+                    this.rebuildRouteEntities(this.currentCourse);
+                }
+                if (this.lastState) {
+                    this.syncTargetMarkers(this.lastState);
+                    this.applyCameraTarget(this.lastState, 0, false, true);
+                }
+            });
+
             // タイルがロードされたら現在位置とマーカー高度を再同期
+            if (this.currentCourse) {
+                this.rebuildRouteEntities(this.currentCourse);
+            }
             if (this.lastState) {
                 this.syncTargetMarkers(this.lastState);
                 this.applyCameraTarget(this.lastState, 0, false, true);
@@ -259,63 +273,166 @@ export class MapViewController {
         this.smoothedGroundAlt = null;
 
         if (!this.viewer || this.viewer.isDestroyed() || !course) return;
+
+        this.rebuildRouteEntities(course);
+
+        if (initialState) {
+            this.updateRiderAndCamera(initialState, 0, false, true);
+        }
+    }
+
+    /**
+     * ブリッジ認識区間の前後30mを伸ばした範囲 [extD0, extD1] を取得（重複は統合）
+     */
+    getExtendedBridgeRanges(course) {
+        const ranges = (course?.structureRanges || []).filter((r) => r.type === 'bridge');
+        if (!ranges.length) return [];
+        const total = course.totalDistance || 0;
+        const OFFSET = 30;
+        const ext = ranges
+            .filter((r) => (r.d1 - r.d0) <= 1500 && (total === 0 || (r.d1 - r.d0) <= total * 0.25))
+            .map((r) => ({
+                d0: r.extD0 != null ? r.extD0 : Math.max(0, r.d0 - OFFSET),
+                d1: r.extD1 != null ? r.extD1 : Math.min(total, r.d1 + OFFSET)
+            }))
+            .filter((r) => r.d1 > r.d0)
+            .sort((a, b) => a.d0 - b.d0);
+
+        const merged = [];
+        for (const r of ext) {
+            const last = merged[merged.length - 1];
+            if (last && r.d0 <= last.d1) {
+                last.d1 = Math.max(last.d1, r.d1);
+            } else {
+                merged.push({ ...r });
+            }
+        }
+        return merged;
+    }
+
+    /**
+     * コースルートエンティティを生成
+     * - 通常区間: Google 3D Tiles 表面に密着 (clampToGround: true)
+     * - ブリッジ区間 (前後30m拡張): 両端の実地表高度を直線で結ぶ 3D 空中ライン (clampToGround: false)
+     */
+    rebuildRouteEntities(course) {
+        if (!this.viewer || this.viewer.isDestroyed() || !course) return;
         const Cesium = window.Cesium;
 
-        // 既存コースラインを削除
         for (const ent of this.routeEntities) {
             this.viewer.entities.remove(ent);
         }
         this.routeEntities = [];
 
-        // 3D 地形・Google 3D Tiles 表面に完全密着するルートラインを描画
-        // ※ GeoCourseManager の補間済み点列は course.interpolatedPoints
-        // ※ GroundPolyline は PolylineOutline 非対応かつ連続重複点で生成失敗するため、
-        //    近接重複点を間引いた上で単色 ColorMaterialProperty (白枠＋シアン本体) の2層で描画する
         const pts = course.interpolatedPoints || course.rawWaypoints || [];
-        const flatDegrees = [];
-        let prevLon = null;
-        let prevLat = null;
-        for (let i = 0; i < pts.length; i++) {
-            const { lon, lat } = pts[i];
-            const isLast = i === pts.length - 1;
-            if (!isLast && prevLon !== null && Math.abs(lon - prevLon) < 2e-5 && Math.abs(lat - prevLat) < 2e-5) {
-                continue;
+        if (pts.length < 2) return;
+
+        const bridgeRanges = this.getExtendedBridgeRanges(course);
+        const isInBridge = (d) => bridgeRanges.some((r) => d >= r.d0 && d <= r.d1);
+
+        // 通常区間とブリッジ拡張区間の連続セグメントへ分割（接続点を1点共有して途切れを防ぐ）
+        const segments = [];
+        let curBridge = isInBridge(pts[0].dist || 0);
+        let curPts = [pts[0]];
+
+        for (let i = 1; i < pts.length; i++) {
+            const p = pts[i];
+            const inB = isInBridge(p.dist || 0);
+            if (inB !== curBridge) {
+                curPts.push(p);
+                if (curPts.length >= 2) {
+                    segments.push({ isBridge: curBridge, pts: curPts });
+                }
+                curBridge = inB;
+                curPts = [p];
+            } else {
+                curPts.push(p);
             }
-            flatDegrees.push(lon, lat);
-            prevLon = lon;
-            prevLat = lat;
+        }
+        if (curPts.length >= 2) {
+            segments.push({ isBridge: curBridge, pts: curPts });
         }
 
-        if (flatDegrees.length >= 4) {
-            const positions = Cesium.Cartesian3.fromDegreesArray(flatDegrees);
+        const use3d = !!(this.googleTileset && this.googleTileset.show);
 
-            // 下層: 白の縁取りライン (視認性向上)
-            this.routeEntities.push(this.viewer.entities.add({
-                polyline: {
-                    positions,
-                    width: 11,
-                    clampToGround: true,
-                    classificationType: Cesium.ClassificationType.BOTH,
-                    material: Cesium.Color.WHITE.withAlpha(0.78),
-                    zIndex: 1
+        for (const seg of segments) {
+            // 近接重複点を間引く（始点・終点は必ず保持）
+            const filtered = [];
+            let prevLon = null;
+            let prevLat = null;
+            for (let i = 0; i < seg.pts.length; i++) {
+                const p = seg.pts[i];
+                const isEdge = i === 0 || i === seg.pts.length - 1;
+                if (!isEdge && prevLon !== null && Math.abs(p.lon - prevLon) < 2e-5 && Math.abs(p.lat - prevLat) < 2e-5) {
+                    continue;
                 }
-            }));
+                filtered.push(p);
+                prevLon = p.lon;
+                prevLat = p.lat;
+            }
+            if (filtered.length < 2) continue;
 
-            // 上層: 鮮やかなシアン本体ライン
-            this.routeEntities.push(this.viewer.entities.add({
-                polyline: {
-                    positions,
-                    width: 7,
-                    clampToGround: true,
-                    classificationType: Cesium.ClassificationType.BOTH,
-                    material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
-                    zIndex: 2
+            if (seg.isBridge && use3d) {
+                // ブリッジ前後30m拡張区間: 両端の実測地表高度 (+1.5m) を直線補間で結ぶ 3D ライン
+                const p0 = filtered[0];
+                const p1 = filtered[filtered.length - 1];
+                const d0 = p0.dist || 0;
+                const d1 = p1.dist || d0 + 1;
+                const span = Math.max(0.1, d1 - d0);
+                const h0 = this.samplePointHeight(p0.lon, p0.lat, p0.alt || 0) + 1.5;
+                const h1 = this.samplePointHeight(p1.lon, p1.lat, p1.alt || 0) + 1.5;
+
+                const flatDegHeight = [];
+                for (const p of filtered) {
+                    const t = clamp(((p.dist || d0) - d0) / span, 0, 1);
+                    const h = h0 + (h1 - h0) * t;
+                    flatDegHeight.push(p.lon, p.lat, h);
                 }
-            }));
-        }
 
-        if (initialState) {
-            this.updateRiderAndCamera(initialState, 0, false, true);
+                const positions3d = Cesium.Cartesian3.fromDegreesArrayHeights(flatDegHeight);
+                this.routeEntities.push(this.viewer.entities.add({
+                    polyline: {
+                        positions: positions3d,
+                        width: 9,
+                        clampToGround: false,
+                        material: new Cesium.PolylineOutlineMaterialProperty({
+                            color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
+                            outlineWidth: 2,
+                            outlineColor: Cesium.Color.WHITE.withAlpha(0.85)
+                        }),
+                        depthFailMaterial: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.45)
+                    }
+                }));
+            } else {
+                // 通常区間: 単色 ColorMaterialProperty (白枠＋シアン本体) の2層で地面・3D Tiles に密着
+                const flatDegrees = [];
+                for (const p of filtered) {
+                    flatDegrees.push(p.lon, p.lat);
+                }
+                const positions = Cesium.Cartesian3.fromDegreesArray(flatDegrees);
+
+                this.routeEntities.push(this.viewer.entities.add({
+                    polyline: {
+                        positions,
+                        width: 11,
+                        clampToGround: true,
+                        classificationType: Cesium.ClassificationType.BOTH,
+                        material: Cesium.Color.WHITE.withAlpha(0.78),
+                        zIndex: 1
+                    }
+                }));
+
+                this.routeEntities.push(this.viewer.entities.add({
+                    polyline: {
+                        positions,
+                        width: 7,
+                        clampToGround: true,
+                        classificationType: Cesium.ClassificationType.BOTH,
+                        material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
+                        zIndex: 2
+                    }
+                }));
+            }
         }
     }
 
@@ -330,7 +447,7 @@ export class MapViewController {
         if (this.viewer?.scene) {
             try {
                 const carto = Cesium.Cartographic.fromDegrees(lon, lat);
-                const sampled = this.viewer.scene.sampleHeight(carto, [this.riderEntity, this.fwdEntity, this.bwdEntity]);
+                const sampled = this.viewer.scene.sampleHeight(carto, [this.riderEntity, this.fwdEntity, this.bwdEntity, ...this.routeEntities]);
                 if (typeof sampled === 'number' && !isNaN(sampled) && sampled > -500 && sampled < 9000) {
                     return sampled;
                 }
@@ -339,12 +456,37 @@ export class MapViewController {
         return fallbackGpxAlt + 37.0;
     }
 
+    /**
+     * コース距離を考慮した地表高度取得
+     * ブリッジ前後30m拡張区間内では、川面ではなく前後30m両端の実地表高度を直線補間した値を返す
+     */
+    sampleCourseGroundHeight(dist, lon, lat, fallbackGpxAlt = 0) {
+        const use3d = !!(this.googleTileset && this.googleTileset.show);
+        if (!use3d) return 0;
+
+        if (this.currentCourse && typeof dist === 'number') {
+            const bridgeRanges = this.getExtendedBridgeRanges(this.currentCourse);
+            const hit = bridgeRanges.find((r) => dist >= r.d0 && dist <= r.d1);
+            if (hit && hit.d1 > hit.d0) {
+                const p0 = this.currentCourse.sampleAtDist(hit.d0);
+                const p1 = this.currentCourse.sampleAtDist(hit.d1);
+                if (p0 && p1) {
+                    const h0 = this.samplePointHeight(p0.lon, p0.lat, p0.alt || fallbackGpxAlt);
+                    const h1 = this.samplePointHeight(p1.lon, p1.lat, p1.alt || fallbackGpxAlt);
+                    const t = clamp((dist - hit.d0) / (hit.d1 - hit.d0), 0, 1);
+                    return h0 + (h1 - h0) * t;
+                }
+            }
+        }
+        return this.samplePointHeight(lon, lat, fallbackGpxAlt);
+    }
+
     syncTargetMarkers(state = this.lastState) {
         if (!state || !this.viewer || this.viewer.isDestroyed()) return;
         const Cesium = window.Cesium;
 
         if (this.riderEntity) {
-            const alt = this.samplePointHeight(state.lon, state.lat, state.alt || 0);
+            const alt = this.sampleCourseGroundHeight(state.distance, state.lon, state.lat, state.alt || 0);
             this.riderEntity.position = Cesium.Cartesian3.fromDegrees(state.lon, state.lat, alt + 1.5);
         }
         if (this.fwdEntity) {
@@ -522,21 +664,10 @@ export class MapViewController {
 
     /**
      * ライダー位置の実際の地表高度（Google 3D Tiles 楕円体高）をサンプリング＆スムージング
+     * ブリッジ前後30m拡張区間内では両端直線高度を使用
      */
-    sampleTargetHeight(lon, lat, fallbackGpxAlt = 0) {
-        const Cesium = window.Cesium;
-        const use3d = !!(this.googleTileset && this.googleTileset.show);
-        let rawAlt = use3d ? (fallbackGpxAlt + 37.0) : 0;
-
-        if (use3d && this.viewer?.scene) {
-            try {
-                const carto = Cesium.Cartographic.fromDegrees(lon, lat);
-                const sampled = this.viewer.scene.sampleHeight(carto, [this.riderEntity, this.fwdEntity, this.bwdEntity]);
-                if (typeof sampled === 'number' && !isNaN(sampled) && sampled > -500 && sampled < 9000) {
-                    rawAlt = sampled;
-                }
-            } catch {}
-        }
+    sampleTargetHeight(dist, lon, lat, fallbackGpxAlt = 0) {
+        const rawAlt = this.sampleCourseGroundHeight(dist, lon, lat, fallbackGpxAlt);
 
         if (this.smoothedGroundAlt === null) {
             this.smoothedGroundAlt = rawAlt;
@@ -575,7 +706,7 @@ export class MapViewController {
         const dLat = (lookAheadMeters * Math.cos(headingRad)) / 111320;
         const dLon = (lookAheadMeters * Math.sin(headingRad)) / (111320 * Math.max(0.2, Math.cos(latRad)));
 
-        const groundAlt = this.sampleTargetHeight(state.lon, state.lat, state.alt || 0);
+        const groundAlt = this.sampleTargetHeight(state.distance, state.lon, state.lat, state.alt || 0);
         const targetPos = Cesium.Cartesian3.fromDegrees(state.lon + dLon, state.lat + dLat, groundAlt + 2.0);
 
         this.viewer.camera.lookAt(
