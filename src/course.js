@@ -37,9 +37,9 @@ export class GeoCourseManager {
         this.cumDistances = [];
 
         // 非破壊の2系統高度管理:
-        //   gpxAlt: 入力GPXそのまま（不変）
-        //   tileEllipAlts: Google 3D Tiles 補正高度（別途保持）
-        this.elevationMode = elevationMode === 'tile' ? 'tile' : 'gpx';
+        //   gpxAlt: 入力GPXそのまま（不変・トレーナー負荷用オプション）
+        //   tileEllipAlts: Google 3D Tiles 補正高度（3Dコース表示・標高グラフに常時使用）
+        this.slopeSource = elevationMode === 'gpx' ? 'gpx' : 'tile';
         this.tileEllipAlts = null;
         this.tileOffset = JAPAN_GEOID_OFFSET;
         this.isTileSynced = false;
@@ -85,26 +85,24 @@ export class GeoCourseManager {
     }
 
     /**
-     * 高度ソースモードを切替 ('gpx': 入力GPXそのまま / 'tile': 3D Tile 高度補正)
+     * トレーナー負荷・勾配の算出元を切替 ('tile': 3D補正勾配 / 'gpx': 元GPX実測勾配)
+     * ※ 3Dコース表示・標高グラフは常に3D補正後のまま維持
      */
-    setElevationMode(mode) {
-        this.elevationMode = mode === 'tile' ? 'tile' : 'gpx';
-        this.applyActiveElevationMode();
+    setSlopeSource(mode) {
+        this.slopeSource = mode === 'gpx' ? 'gpx' : 'tile';
     }
 
     /**
-     * 現在の elevationMode に応じて、各点の表示標高 (alt) と 3D 描画楕円体高 (ellipAlt) を反映
+     * 3D表示・標高グラフ用の高度を反映（常に3D Tile補正後を優先、未取得時のみGPX仮高度）
      */
     applyActiveElevationMode() {
-        const useTile = this.elevationMode === 'tile' && this.tileEllipAlts;
         const pts = this.interpolatedPoints;
         for (let i = 0; i < pts.length; i++) {
             const p = pts[i];
-            if (useTile) {
+            if (this.tileEllipAlts) {
                 p.ellipAlt = this.tileEllipAlts[i];
                 p.alt = p.ellipAlt - JAPAN_GEOID_OFFSET;
             } else {
-                // 入力GPX原本の標高・傾斜をそのまま維持し、3D空間へは定数オフセットで平行移動
                 p.alt = p.gpxAlt;
                 p.ellipAlt = p.gpxAlt + this.tileOffset;
             }
@@ -202,20 +200,22 @@ export class GeoCourseManager {
             dist: clampedDist,
             lon: lerp(pA.lon, pB.lon, r),
             lat: lerp(pA.lat, pB.lat, r),
+            gpxAlt: lerp(pA.gpxAlt, pB.gpxAlt, r),
             alt: lerp(pA.alt, pB.alt, r),
             ellipAlt: lerp(pA.ellipAlt, pB.ellipAlt, r)
         };
     }
 
     /**
-     * 指定距離地点における勾配（%）を算出
-     * - 'gpx' モード: 入力GPX原本の標高そのままから勾配を算出（サイコン実測傾斜を忠実に負荷へ反映）
-     * - 'tile' モード: 3D Tile 補正高度（橋・トンネルは前後30m直線勾配）から算出
+     * 指定距離地点における勾配（%・トレーナー負荷用）を算出
+     * - 'gpx' オプション: 入力GPX原本 (gpxAlt) からそのまま勾配を算出（サイコン実測傾斜を忠実に負荷へ反映）
+     * - 'tile' (標準): 3D Tile 補正高度（橋・トンネルは前後30m直線勾配）から算出
      */
     getSlopeAtDist(targetDist) {
         const clampedDist = clamp(targetDist, 0, this.totalDistance);
+        const useGpx = this.slopeSource === 'gpx';
 
-        if (this.elevationMode === 'tile') {
+        if (!useGpx) {
             const struct = this.getStructureAtDist(clampedDist);
             if (struct && (struct.extD1 ?? struct.d1) - (struct.extD0 ?? struct.d0) > 2) {
                 const d0 = struct.extD0 ?? struct.d0;
@@ -226,13 +226,14 @@ export class GeoCourseManager {
             }
         }
 
+        const key = useGpx ? 'gpxAlt' : 'alt';
         const d = clampedDist;
         const num =
-            1.0 * (this.sampleAtDist(d + 30).alt  - this.sampleAtDist(d - 30).alt) +
-            2.0 * (this.sampleAtDist(d + 60).alt  - this.sampleAtDist(d - 60).alt) +
-            3.0 * (this.sampleAtDist(d + 90).alt  - this.sampleAtDist(d - 90).alt) +
-            4.0 * (this.sampleAtDist(d + 120).alt - this.sampleAtDist(d - 120).alt) +
-            5.0 * (this.sampleAtDist(d + 150).alt - this.sampleAtDist(d - 150).alt);
+            1.0 * (this.sampleAtDist(d + 30)[key]  - this.sampleAtDist(d - 30)[key]) +
+            2.0 * (this.sampleAtDist(d + 60)[key]  - this.sampleAtDist(d - 60)[key]) +
+            3.0 * (this.sampleAtDist(d + 90)[key]  - this.sampleAtDist(d - 90)[key]) +
+            4.0 * (this.sampleAtDist(d + 120)[key] - this.sampleAtDist(d - 120)[key]) +
+            5.0 * (this.sampleAtDist(d + 150)[key] - this.sampleAtDist(d - 150)[key]);
 
         return Math.round((num / 33.0) * 10) / 10;
     }

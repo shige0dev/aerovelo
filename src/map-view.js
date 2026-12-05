@@ -82,18 +82,6 @@ export class MapViewController {
         this.onElevationUpdated?.(course);
     }
 
-    /**
-     * 高度モード切替後など、現在のコース確定高度で3Dコース・走行点・カメラを即再描画
-     */
-    refreshCourseRender(state) {
-        if (this.currentCourse) {
-            this.renderer.renderCourse(this.currentCourse);
-        }
-        if (state) {
-            this.updateRiderAndCamera(state, 0, false, false);
-        }
-    }
-
     setMarkerVisibility(visibility) {
         this.renderer.setMarkerVisibility(visibility);
         if (this.lastState) this.renderer.syncMarkers(this.lastState);

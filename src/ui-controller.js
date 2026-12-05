@@ -333,9 +333,7 @@ export class UIController {
             const structTag = (summary.bridgeCount || summary.tunnelCount)
                 ? ` [B:${summary.bridgeCount} T:${summary.tunnelCount}]`
                 : '';
-            const modeTag = course.elevationMode === 'tile'
-                ? (course.isTileSynced ? ' [3D補正]' : ' [3D待]')
-                : ' [GPX]';
+            const modeTag = course.slopeSource === 'gpx' ? ' [GPX負荷]' : '';
             const title = `${course.name}${modeTag}${structTag}`;
             el.courseName.textContent = title;
             el.courseName.title = `${title} (${totalKm} km) - クリックでコース選定`;
