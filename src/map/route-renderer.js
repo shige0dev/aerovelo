@@ -139,41 +139,46 @@ export class RouteRenderer {
         const ribbonPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatRibbon);
         const glowPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatGlow);
 
-        // 軽量ネオン外層（重い polylineVolume の代わりに GPU 軽量な PolylineGlow でネオン帯を表現）
+        // 1. 実寸 3.0m 幅の 3D 外帯（遠近法により手前が太く、遠くへ向かって自然に細くなる）
+        const outerShape = [
+            new Cesium.Cartesian2(-1.5, -0.05),
+            new Cesium.Cartesian2(1.5, -0.05),
+            new Cesium.Cartesian2(1.5, 0.05),
+            new Cesium.Cartesian2(-1.5, 0.05)
+        ];
         this.routeEntities.push(this.viewer.entities.add({
-            polyline: {
+            polylineVolume: {
                 positions: ribbonPositions,
-                width: 16,
-                clampToGround: false,
-                material: new Cesium.PolylineGlowMaterialProperty({
-                    glowPower: 0.35,
-                    taperPower: 1.0,
-                    color: Cesium.Color.fromCssColorString('#06b6d4')
-                })
+                shape: outerShape,
+                cornerType: Cesium.CornerType.ROUNDED,
+                material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.72)
             }
         }));
 
-        // リボン中央上を走る高輝度光芯線（表側のみ・建物の後ろは自然に遮蔽）
+        // 2. 実寸 0.8m 幅の 3D 光芯帯（こちらも実寸メートル幅で遠近法に完全追従）
+        const coreShape = [
+            new Cesium.Cartesian2(-0.4, -0.04),
+            new Cesium.Cartesian2(0.4, -0.04),
+            new Cesium.Cartesian2(0.4, 0.08),
+            new Cesium.Cartesian2(-0.4, 0.08)
+        ];
         this.routeEntities.push(this.viewer.entities.add({
-            polyline: {
-                positions: glowPositions,
-                width: 4,
-                clampToGround: false,
-                material: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.95)
+            polylineVolume: {
+                positions: ribbonPositions,
+                shape: coreShape,
+                cornerType: Cesium.CornerType.ROUNDED,
+                material: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.92)
             }
         }));
 
-        // 建物・地形の後ろに隠れた区間のみ極細・超薄い破線でゴースト表示
+        // 3. 建物・地形の後ろに隠れた区間のみ、透明度を高めた薄い実線でゴースト表示
         this.routeEntities.push(this.viewer.entities.add({
             polyline: {
                 positions: glowPositions,
-                width: 2,
+                width: 2.5,
                 clampToGround: false,
                 material: Cesium.Color.TRANSPARENT,
-                depthFailMaterial: new Cesium.PolylineDashMaterialProperty({
-                    color: Cesium.Color.fromCssColorString('#38bdf8').withAlpha(0.22),
-                    dashLength: 10
-                })
+                depthFailMaterial: Cesium.Color.fromCssColorString('#38bdf8').withAlpha(0.18)
             }
         }));
     }
