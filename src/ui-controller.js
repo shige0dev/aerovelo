@@ -82,12 +82,15 @@ export class UIController {
     }
 
     /**
-     * HUDの数値を宣言的に一括更新する共通ヘルパー
+     * HUDの数値を宣言的に一括更新する共通ヘルパー（前回値と同一ならDOM書き換えをスキップ）
      */
     setHud(values) {
         for (const [key, val] of Object.entries(values)) {
             if (val != null && this.hud[key]) {
-                this.hud[key].textContent = val;
+                const str = String(val);
+                if (this.hud[key].textContent !== str) {
+                    this.hud[key].textContent = str;
+                }
             }
         }
     }

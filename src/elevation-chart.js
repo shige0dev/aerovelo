@@ -13,6 +13,9 @@ export class ElevationChart {
         this.course = null;
         this.profile = null;
         this.currentProgress = 0.0;
+        this.bgCanvas = document.createElement('canvas');
+        this.bgCtx = this.bgCanvas.getContext('2d');
+        this.bgDirty = true;
 
         this.resize();
         this.setupInteraction();
@@ -54,6 +57,9 @@ export class ElevationChart {
         const rect = this.canvas.getBoundingClientRect();
         this.canvas.width = Math.floor(rect.width) || Math.max(window.innerWidth - 60, 300);
         this.canvas.height = Math.floor(rect.height) || 76;
+        this.bgCanvas.width = this.canvas.width;
+        this.bgCanvas.height = this.canvas.height;
+        this.bgDirty = true;
     }
 
     setCourse(course) {
@@ -69,6 +75,7 @@ export class ElevationChart {
             if (alt > maxAlt) maxAlt = alt;
         }
         this.profile = { samples, elevations, minAlt, altSpan: Math.max(maxAlt - minAlt, 10) };
+        this.bgDirty = true;
         this.resize();
         this.draw();
     }
@@ -78,10 +85,10 @@ export class ElevationChart {
         this.draw();
     }
 
-    draw() {
-        if (!this.ctx || !this.canvas || !this.course || !this.profile) return;
-        const ctx = this.ctx;
-        const w = this.canvas.width, h = this.canvas.height;
+    renderBackgroundCache() {
+        const ctx = this.bgCtx;
+        if (!ctx || !this.course || !this.profile) return;
+        const w = this.bgCanvas.width, h = this.bgCanvas.height;
         const { samples, elevations, minAlt, altSpan } = this.profile;
 
         ctx.clearRect(0, 0, w, h);
@@ -89,7 +96,6 @@ export class ElevationChart {
         const padY = 10;
         const getY = (alt) => h - padY - ((alt - minAlt) / altSpan) * (h - padY * 2);
 
-        // 標高プロファイルパスを構築（塗りつぶし・線描画で共通化）
         const linePath = new Path2D();
         for (let i = 0; i <= samples; i++) {
             const x = (i / samples) * w, y = getY(elevations[i]);
@@ -124,13 +130,11 @@ export class ElevationChart {
             const strokeColor = isTunnel ? '#c084fc' : '#fbbf24';
             const barColor = isTunnel ? '#a855f7' : '#f59e0b';
 
-            // 区間背景ハイライト帯 & 上端バー
             ctx.fillStyle = bandColor;
             ctx.fillRect(x0, 0, spanW, h);
             ctx.fillStyle = barColor;
             ctx.fillRect(x0, 0, spanW, 3);
 
-            // 端部と端部を結ぶ直線高度ライン
             const y0 = getY(this.course.sampleAtDist(d0).alt);
             const y1 = getY(this.course.sampleAtDist(d1).alt);
             ctx.beginPath();
@@ -140,7 +144,6 @@ export class ElevationChart {
             ctx.lineWidth = 3.5;
             ctx.stroke();
 
-            // 端部ポイント
             ctx.fillStyle = strokeColor;
             for (const [px, py] of [[x0, y0], [x1, y1]]) {
                 ctx.beginPath();
@@ -148,6 +151,22 @@ export class ElevationChart {
                 ctx.fill();
             }
         }
+        this.bgDirty = false;
+    }
+
+    draw() {
+        if (!this.ctx || !this.canvas || !this.course || !this.profile) return;
+        const ctx = this.ctx;
+        const w = this.canvas.width, h = this.canvas.height;
+        const { minAlt, altSpan } = this.profile;
+
+        if (this.bgDirty) this.renderBackgroundCache();
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(this.bgCanvas, 0, 0);
+
+        const padY = 10;
+        const getY = (alt) => h - padY - ((alt - minAlt) / altSpan) * (h - padY * 2);
 
         // 現在位置の縦線スライダー＆ドット
         const riderX = this.currentProgress * w;

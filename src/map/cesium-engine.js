@@ -40,7 +40,7 @@ export class CesiumEngine {
             vrButton: false,
             creditContainer: document.getElementById('cesium-credits') || undefined,
             useBrowserRecommendedResolution: false,
-            msaaSamples: 4,
+            msaaSamples: 1,
             requestRenderMode: false
         });
 
@@ -60,7 +60,7 @@ export class CesiumEngine {
 
     syncResolutionScale() {
         if (this.viewer && !this.viewer.isDestroyed()) {
-            this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 2.0);
+            this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 1.25);
         }
     }
 
@@ -97,14 +97,14 @@ export class CesiumEngine {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 8,
+                maximumScreenSpaceError: 12,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
-                dynamicScreenSpaceErrorFactor: 2.0,
+                dynamicScreenSpaceErrorFactor: 4.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true,
-                foveatedScreenSpaceError: false
+                foveatedScreenSpaceError: true
             });
 
             if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
