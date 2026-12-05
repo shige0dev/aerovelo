@@ -97,13 +97,16 @@ export class CesiumEngine {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 4,
+                maximumScreenSpaceError: 8,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
                 dynamicScreenSpaceErrorFactor: 2.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
-                skipLevelOfDetail: true,
-                preferLeaves: true
+                skipLevelOfDetail: false,
+                foveatedScreenSpaceError: false,
+                cullRequestsWhileMoving: false,
+                cacheBytes: 1024 * 1024 * 1024,
+                maximumCacheOverflowBytes: 512 * 1024 * 1024
             });
 
             if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
