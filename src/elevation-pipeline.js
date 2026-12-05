@@ -119,8 +119,8 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
     if (!Cesium || !viewer || viewer.isDestroyed() || !points || points.length < 2) return null;
 
     const n = points.length;
-    // 約 10m 刻み（最大 450 点）でキーポイントを抽出して高速に実測
-    const step = Math.max(1, Math.ceil(n / 450));
+    // 約 35m 刻み（最大 120 点）でサンプリングし、表示用タイルの帯域を圧迫せず高速に実測
+    const step = Math.max(1, Math.ceil(n / 120));
     const keyIndices = [];
     for (let i = 0; i < n; i += step) keyIndices.push(i);
     if (keyIndices[keyIndices.length - 1] !== n - 1) keyIndices.push(n - 1);

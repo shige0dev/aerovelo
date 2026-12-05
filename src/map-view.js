@@ -22,8 +22,8 @@ export class MapViewController {
         this.engine = new CesiumEngine(containerId, {
             onStatusChange: onApiStatusChange,
             onTilesReady: () => {
-                this.syncCourseElevations();
-                setTimeout(() => this.syncCourseElevations(), 1500);
+                // 手前の表示用タイルが揃ったあと、少し遅らせてコース全体の標高を取得（帯域競合を回避）
+                setTimeout(() => this.syncCourseElevations(), 1200);
             }
         });
 

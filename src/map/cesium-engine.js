@@ -107,7 +107,8 @@ export class CesiumEngine {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 8,
+                // 初回は軽量レベル (16) で手前〜視界を一気に描画し、ロード完了後にレベル 8 へ自動詳細化
+                maximumScreenSpaceError: 16,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
                 dynamicScreenSpaceErrorFactor: 4.0,
@@ -115,7 +116,8 @@ export class CesiumEngine {
                 skipLevelOfDetail: true,
                 preferLeaves: true,
                 foveatedScreenSpaceError: true,
-                foveatedTimeDelay: 0.05,
+                foveatedConeSize: 0.25,
+                foveatedTimeDelay: 0.0,
                 progressiveResolutionHeightFraction: 0.5,
                 cullRequestsWhileMoving: false,
                 loadSiblings: false
@@ -130,6 +132,9 @@ export class CesiumEngine {
             this.onStatusChange?.('ok', 'Google Earth 3D 稼働中 (HD)');
 
             tileset.initialTilesLoaded.addEventListener(() => {
+                // 初回表示完了後、目標の高精細レベル (8) へ引き上げ
+                tileset.maximumScreenSpaceError = 8;
+                tileset.dynamicScreenSpaceErrorFactor = 2.0;
                 this.onTilesReady?.();
             });
             return true;

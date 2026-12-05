@@ -91,15 +91,6 @@ class App {
         });
         this.mapView.setCourse(this.course, startState);
 
-        // 保存済みの Google Map Tiles API キーがあれば自動起動、なければ設定案内バナーを表示
-        const savedGoogleKey = (localStorage.getItem('aerovelo_google_3d_key') || '').trim();
-        if (savedGoogleKey) {
-            this.ui.setGoogleApiKeyValue(savedGoogleKey);
-            this.mapView.setGoogleApiKey(savedGoogleKey);
-        } else {
-            this.ui.updateGoogleApiStatus('idle', 'API キー未設定');
-        }
-
         // 3. イベント配線 & メインループ開始
         this.setupBleEvents();
         window.addEventListener('resize', () => this.handleResize());
@@ -116,7 +107,18 @@ class App {
             };
             requestAnimationFrame(fallbackLoop);
         }
-        this.loadDefaultGPX('gpx/midousuji_4.20km_D45.gpx');
+
+        // デフォルトコース（御堂筋）を先に取得してカメラ位置を確定させてから Google 3D Tiles を開始
+        // （仮コース座標の無駄なタイル読み込みを防止）
+        const savedGoogleKey = (localStorage.getItem('aerovelo_google_3d_key') || '').trim();
+        this.loadDefaultGPX('gpx/midousuji_4.20km_D45.gpx').finally(() => {
+            if (savedGoogleKey) {
+                this.ui.setGoogleApiKeyValue(savedGoogleKey);
+                this.mapView.setGoogleApiKey(savedGoogleKey);
+            } else {
+                this.ui.updateGoogleApiStatus('idle', 'API キー未設定');
+            }
+        });
     }
 
     currentState() {
