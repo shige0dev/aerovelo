@@ -1,36 +1,80 @@
 /**
- * 3D Terrain Map & Chase Camera Controller (MapLibre GL JS)
- * Handles satellite/terrain rendering, DEM contour isolines, route layers, and camera tracking.
+ * 3D Google Earth Photorealistic 3D Tiles & Chase Camera Controller (CesiumJS)
+ * Renders Google Map Tiles API Photorealistic 3D Tiles (with ESRI satellite fallback),
+ * clamped 3D course route, rider & look-target markers, and smooth chase camera.
  */
 
 import { clamp } from './utils.js';
-import { HYBRID_DEM_URL, registerGsiDemProtocol } from './dem-service.js';
-import { CourseRibbonLayer } from './ribbon-layer.js';
+
+function createMarkerDataUrl(colorHex, size = 48, label = '') {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const c = size / 2;
+
+    // 外側グロー
+    const grad = ctx.createRadialGradient(c, c, size * 0.1, c, c, size * 0.46);
+    grad.addColorStop(0, colorHex);
+    grad.addColorStop(0.6, colorHex);
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.46, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 白リング
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2, size * 0.07);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 中心コア
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (label) {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `bold ${Math.round(size * 0.22)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, c, c);
+    }
+    return canvas.toDataURL();
+}
 
 export class MapViewController {
-    constructor(containerId = 'map', initialState = { lon: 138.583, lat: 35.474, bearing: 0 }, onCameraChange = null) {
+    constructor(containerId = 'map', initialState = { lon: 135.500, lat: 34.702, bearing: 0, alt: 10 }, onCameraChange = null, onApiStatusChange = null) {
         this.containerId = containerId;
         this.onCameraChange = onCameraChange;
+        this.onApiStatusChange = onApiStatusChange;
+
         this.cam = {
             mode: 'track', // 'track' | 'free'
             isTransitioning: false,
-            smooth: 5,     // 0 = なし (OFF), 1〜10 = スムージング度合い
+            smooth: 5,     // 0 = OFF, 1〜10 = スムージング度合い
             bearing: null,
             orbit: 0,
-            pitch: 68,
-            zoom: 16.5
+            pitch: 68,     // MapLibre互換: 20〜75° (90°=水平, 0°=真下)
+            zoom: 16.5     // MapLibre互換: 13.0〜18.0
         };
-        this.lastState = initialState;
-        this.markers = { fwd: null, bwd: null };
-        // 3D建物はデフォルト表示 (SHOW点灯)、等高線・前後注視点マーカーは起動時非表示
-        this.markerVisible = { fwd: false, bwd: false, contour: false, building: true };
-        this.buildingOpacity = 0.85;
-        this.isMapLoaded = false;
-        this.demSource = null;
-        this.ribbonLayer = new CourseRibbonLayer('course-ribbon-3d', 3.0);
 
-        registerGsiDemProtocol();
-        this.initMap(initialState);
+        this.lastState = initialState;
+        this.markerVisible = { fwd: false, bwd: false, earth3d: true };
+        this.viewer = null;
+        this.googleTileset = null;
+        this.googleApiKey = '';
+        this.routeEntity = null;
+        this.riderEntity = null;
+        this.fwdEntity = null;
+        this.bwdEntity = null;
+        this.smoothedGroundAlt = null;
+        this.currentCourse = null;
+
+        this.initCesium(initialState);
         this.setupMainScreenSwipe();
     }
 
@@ -38,313 +82,256 @@ export class MapViewController {
         return this.cam.mode;
     }
 
-    initMap(startState) {
-        // maplibre-contour による国土地理院 10m メッシュ等高線生成プロトコル登録
-        // worker: false によりメインスレッドの fetch フックを通して gsi-dem:// (10mメッシュ) から直接生成
-        if (window.mlcontour) {
-            try {
-                this.demSource = new window.mlcontour.DemSource({
-                    url: HYBRID_DEM_URL,
-                    encoding: 'terrarium',
-                    maxzoom: 14,
-                    worker: false
-                });
-                // MapLibre WorkerへのTransferによってmlcontour内部キャッシュのPBF ArrayBufferが
-                // Detached(0バイト化)されるのを防ぐため、常に .slice(0) で複製を渡すラッパーを介して登録
-                this.demSource.setupMaplibre({
-                    addProtocol: (customProtocol, loadFn) => {
-                        maplibregl.addProtocol(customProtocol, (params, callback) => {
-                            return loadFn(params, (err, buf, cacheControl, expires) => {
-                                const safeBuf = (buf && buf.byteLength > 0 && typeof buf.slice === 'function')
-                                    ? buf.slice(0)
-                                    : buf;
-                                callback(err, safeBuf, cacheControl, expires);
-                            });
-                        });
-                    }
-                });
-            } catch (err) {
-                console.warn('Contour DemSource setup error:', err);
-                this.demSource = null;
-            }
-        }
-
-        const sources = {
-            'satellite': {
-                type: 'raster',
-                tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-                tileSize: 256,
-                attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics'
-            },
-            'terrain-dem': {
-                type: 'raster-dem',
-                tiles: [HYBRID_DEM_URL],
-                encoding: 'terrarium',
-                tileSize: 256,
-                maxzoom: 14
-            }
-        };
-
-        const layers = [
-            { id: 'satellite-layer', type: 'raster', source: 'satellite', minzoom: 0, maxzoom: 22 }
-        ];
-
-        if (this.demSource) {
-            sources['contours'] = {
-                type: 'vector',
-                tiles: [
-                    this.demSource.contourProtocolUrl({
-                        multiplier: 1,
-                        overzoom: 2,
-                        thresholds: {
-                            11: [25],
-                            12: [10],
-                            13: [5],
-                            14: [5],
-                            15: [5],
-                            16: [5]
-                        },
-                        elevationKey: 'ele',
-                        levelKey: 'level',
-                        contourLayer: 'contours'
-                    })
-                ],
-                maxzoom: 16
-            };
-
-            layers.push({
-                id: 'contour-lines',
-                type: 'line',
-                source: 'contours',
-                'source-layer': 'contours',
-                layout: {
-                    'line-join': 'round',
-                    'line-cap': 'round',
-                    'visibility': this.markerVisible.contour ? 'visible' : 'none'
-                },
-                paint: {
-                    'line-color': 'rgba(255, 225, 110, 1.0)',
-                    'line-opacity': this.markerVisible.contour ? 0.55 : 0,
-                    'line-width': 0.8
-                }
-            });
-        }
-
-        this.map = new maplibregl.Map({
-            container: this.containerId,
-            fadeDuration: 0,
-            style: {
-                version: 8,
-                sources,
-                layers,
-                sky: {
-                    'sky-color': '#1e293b',
-                    'sky-horizon-blend': 0.6,
-                    'horizon-color': '#38bdf8',
-                    'horizon-fog-blend': 0.6,
-                    'fog-color': '#0284c7',
-                    'fog-ground-blend': 0.4
-                }
-            },
-            center: [startState.lon, startState.lat],
-            zoom: this.cam.zoom,
-            pitch: this.cam.pitch,
-            bearing: startState.bearing,
-            maxPitch: 75
-        });
-
-        this.map.on('load', () => {
-            this.isMapLoaded = true;
-            // 国土地理院 10mメッシュ (dem_png) / 海外 30mメッシュ起伏を実寸 1.0 で立体レンダリング
-            this.map.setTerrain({ source: 'terrain-dem', exaggeration: 1.0 });
-
-            const makeMarker = (cls, html) => {
-                const el = document.createElement('div');
-                el.className = cls;
-                el.innerHTML = html;
-                return new maplibregl.Marker({ element: el })
-                    .setLngLat([startState.lon, startState.lat])
-                    .addTo(this.map);
-            };
-
-            this.markers.fwd = makeMarker('target-marker fwd-marker', '<div class="target-dot" title="前方注視点"></div>');
-            this.markers.bwd = makeMarker('target-marker bwd-marker', '<div class="target-dot" title="後方注視点"></div>');
-            this.syncTargetMarkers(startState);
-
-            // 3D コースリボンレイヤー（空中・立体道路オブジェクト）を追加
-            if (!this.map.getLayer(this.ribbonLayer.id)) {
-                this.map.addLayer(this.ribbonLayer);
-            }
-
-            if (this.markerVisible.building) {
-                this.setBuildingVisible(true);
-            }
-
-            if (this.pendingCourse) {
-                this.setCourse(this.pendingCourse, this.pendingState);
-                this.pendingCourse = null;
-            }
-
-            if (this.cam.mode === 'track') {
-                this.map.dragPan.disable();
-                this.map.dragRotate.disable();
-                this.map.touchPitch?.disable();
-                this.map.touchZoomRotate?.disable();
-            }
-
-            this.map.on('rotate', () => {
-                this.onCameraChange?.({ bearing: this.map.getBearing() });
-            });
-        });
-    }
-
-    getCameraPadding() {
-        return { left: 0, top: Math.round(window.innerHeight * 0.35), right: 0, bottom: 0 };
-    }
-
-    setCourse(course, initialState) {
-        this.cam.bearing = null;
-        this.cam.isTransitioning = false;
-        if (!this.map) return;
-
-        if (!this.isMapLoaded) {
-            this.pendingCourse = course;
-            this.pendingState = initialState;
+    initCesium(startState) {
+        const Cesium = window.Cesium;
+        if (!Cesium) {
+            console.error('CesiumJS failed to load.');
+            this.onApiStatusChange?.('error', 'CesiumJS の読み込みに失敗しました');
             return;
         }
 
-        // 3D コースリボンの更新
-        this.ribbonLayer?.updateCourse(course);
+        // Cesium ion トークン不要構成 (Google API キーのみで完結)
+        Cesium.Ion.defaultAccessToken = '';
 
-        // 新規コース読み込み時は FREE カメラモード中であっても視点を新コースへ強制更新する
+        this.viewer = new Cesium.Viewer(this.containerId, {
+            baseLayer: false,
+            baseLayerPicker: false,
+            geocoder: false,
+            homeButton: false,
+            infoBox: false,
+            navigationHelpButton: false,
+            sceneModePicker: false,
+            selectionIndicator: false,
+            timeline: false,
+            animation: false,
+            fullscreenButton: false,
+            vrButton: false,
+            creditContainer: document.getElementById('cesium-credits') || undefined,
+            msaaSamples: 4,
+            requestRenderMode: false
+        });
+
+        const { scene, camera } = this.viewer;
+        scene.globe.show = true;
+        scene.globe.baseColor = Cesium.Color.fromCssColorString('#0f172a');
+        scene.globe.depthTestAgainstTerrain = false;
+        scene.skyAtmosphere.show = true;
+        scene.fog.enabled = true;
+        scene.highDynamicRange = false;
+
+        // フォールバック用 ESRI World Imagery (APIキー未設定時・3D Earth OFF時)
+        Cesium.ArcGisMapServerImageryProvider.fromUrl(
+            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer'
+        ).then((provider) => {
+            if (this.viewer && !this.viewer.isDestroyed()) {
+                this.viewer.imageryLayers.addImageryProvider(provider);
+            }
+        }).catch((err) => {
+            console.warn('ESRI fallback imagery load error:', err);
+        });
+
+        // Track モード初期状態では Cesium 標準のカメラドラッグを無効化 (自前スワイプで制御)
+        scene.screenSpaceCameraController.enableInputs = false;
+
+        // FREE モードでの回転・ズームをコンパスや HUD と同期
+        camera.percentageChanged = 0.01;
+        camera.changed.addEventListener(() => {
+            if (this.cam.mode === 'free') {
+                const deg = (Cesium.Math.toDegrees(camera.heading) + 360) % 360;
+                this.onCameraChange?.({ bearing: deg });
+            }
+        });
+
+        // ライダー & 注視点マーカー エンティティを作成
+        this.riderEntity = this.viewer.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            billboard: {
+                image: createMarkerDataUrl('#06b6d4', 56),
+                width: 24,
+                height: 24,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+            }
+        });
+
+        this.fwdEntity = this.viewer.entities.add({
+            show: false,
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            billboard: {
+                image: createMarkerDataUrl('#ef4444', 44, 'F'),
+                width: 20,
+                height: 20,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+            }
+        });
+
+        this.bwdEntity = this.viewer.entities.add({
+            show: false,
+            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat),
+            billboard: {
+                image: createMarkerDataUrl('#facc15', 44, 'B'),
+                width: 20,
+                height: 20,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+            }
+        });
+
+        // 初期カメラ位置を適用
+        this.applyCameraTarget(startState, 0, false, true);
+    }
+
+    /**
+     * Google Maps Platform (Map Tiles API) キーを設定し、Photorealistic 3D Tiles をロード
+     */
+    async setGoogleApiKey(apiKey) {
+        const key = (apiKey || '').trim();
+        this.googleApiKey = key;
+
+        if (!this.viewer || this.viewer.isDestroyed()) return;
+        const Cesium = window.Cesium;
+
+        // 既存の Google 3D Tileset を破棄
+        if (this.googleTileset) {
+            this.viewer.scene.primitives.remove(this.googleTileset);
+            this.googleTileset = null;
+        }
+        this.smoothedGroundAlt = null;
+
+        if (!key) {
+            this.viewer.scene.globe.show = true;
+            this.onApiStatusChange?.('idle', '未設定 (衛星写真モード)');
+            return;
+        }
+
+        this.onApiStatusChange?.('loading', 'Google Earth 3D 読み込み中...');
+
+        try {
+            const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
+            const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
+                showCreditsOnScreen: true,
+                maximumScreenSpaceError: 6,
+                dynamicScreenSpaceError: true,
+                dynamicScreenSpaceErrorDensity: 0.00278,
+                dynamicScreenSpaceErrorFactor: 4.0,
+                dynamicScreenSpaceErrorHeightFalloff: 0.25,
+                skipLevelOfDetail: true,
+                preferLeaves: true
+            });
+
+            // ロード中に別のキーへ変更されていたら破棄
+            if (this.googleApiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
+                tileset.destroy();
+                return;
+            }
+
+            this.googleTileset = this.viewer.scene.primitives.add(tileset);
+            const show3d = !!this.markerVisible.earth3d;
+            this.googleTileset.show = show3d;
+            this.viewer.scene.globe.show = !show3d;
+
+            this.onApiStatusChange?.('ok', 'Google Earth 3D 稼働中 (HD)');
+
+            // タイルがロードされたら現在位置を再描画
+            if (this.lastState) {
+                this.applyCameraTarget(this.lastState, 0, false, true);
+            }
+        } catch (err) {
+            console.error('Google Photorealistic 3D Tiles load failed:', err);
+            this.viewer.scene.globe.show = true;
+            const msg = String(err?.message || err || '');
+            if (msg.includes('403')) {
+                this.onApiStatusChange?.('error', '403: Map Tiles API 未有効 or キー制限');
+            } else if (msg.includes('400')) {
+                this.onApiStatusChange?.('error', '400: API キーが無効です');
+            } else {
+                this.onApiStatusChange?.('error', '読込エラー: キー・通信を確認してください');
+            }
+        }
+    }
+
+    setCourse(course, initialState) {
+        this.currentCourse = course;
+        this.cam.bearing = null;
+        this.cam.isTransitioning = false;
+        this.smoothedGroundAlt = null;
+
+        if (!this.viewer || this.viewer.isDestroyed() || !course) return;
+        const Cesium = window.Cesium;
+
+        // 既存コースラインを削除
+        if (this.routeEntity) {
+            this.viewer.entities.remove(this.routeEntity);
+            this.routeEntity = null;
+        }
+
+        // 3D 地形・Google 3D Tiles 表面に完全密着するルートラインを描画
+        const pts = course.points || [];
+        if (pts.length >= 2) {
+            const flatDegrees = [];
+            for (let i = 0; i < pts.length; i++) {
+                flatDegrees.push(pts[i].lon, pts[i].lat);
+            }
+            this.routeEntity = this.viewer.entities.add({
+                polyline: {
+                    positions: Cesium.Cartesian3.fromDegreesArray(flatDegrees),
+                    width: 7,
+                    clampToGround: true,
+                    classificationType: Cesium.ClassificationType.BOTH,
+                    material: new Cesium.PolylineOutlineMaterialProperty({
+                        color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.92),
+                        outlineWidth: 2,
+                        outlineColor: Cesium.Color.WHITE.withAlpha(0.85)
+                    })
+                }
+            });
+        }
+
         if (initialState) {
             this.updateRiderAndCamera(initialState, 0, false, true);
         }
     }
 
     syncTargetMarkers(state = this.lastState) {
-        if (!state) return;
-        for (const [key, pt] of [['fwd', state.fwdPoint], ['bwd', state.bwdPoint]]) {
-            const marker = this.markers[key];
-            if (!marker) continue;
-            const visible = !!(pt && this.markerVisible[key]);
-            if (visible) marker.setLngLat([pt.lon, pt.lat]);
-            marker.getElement().style.display = visible ? 'flex' : 'none';
+        if (!state || !this.viewer || this.viewer.isDestroyed()) return;
+        const Cesium = window.Cesium;
+
+        if (this.riderEntity) {
+            this.riderEntity.position = Cesium.Cartesian3.fromDegrees(state.lon, state.lat);
+        }
+        if (this.fwdEntity) {
+            const visible = !!(state.fwdPoint && this.markerVisible.fwd);
+            this.fwdEntity.show = visible;
+            if (visible) {
+                this.fwdEntity.position = Cesium.Cartesian3.fromDegrees(state.fwdPoint.lon, state.fwdPoint.lat);
+            }
+        }
+        if (this.bwdEntity) {
+            const visible = !!(state.bwdPoint && this.markerVisible.bwd);
+            this.bwdEntity.show = visible;
+            if (visible) {
+                this.bwdEntity.position = Cesium.Cartesian3.fromDegrees(state.bwdPoint.lon, state.bwdPoint.lat);
+            }
         }
     }
 
     setMarkerVisibility(visibility) {
         Object.assign(this.markerVisible, visibility);
-        if (typeof visibility.contour === 'boolean' && this.map?.getLayer('contour-lines')) {
-            if (visibility.contour && this.map.getLayoutProperty('contour-lines', 'visibility') === 'none') {
-                this.map.setLayoutProperty('contour-lines', 'visibility', 'visible');
+        if (typeof visibility.earth3d === 'boolean' && this.viewer && !this.viewer.isDestroyed()) {
+            if (this.googleTileset) {
+                this.googleTileset.show = visibility.earth3d;
+                this.viewer.scene.globe.show = !visibility.earth3d;
+            } else {
+                this.viewer.scene.globe.show = true;
             }
-            this.map.setPaintProperty('contour-lines', 'line-opacity', visibility.contour ? 0.55 : 0);
-        }
-        if (typeof visibility.building === 'boolean' || typeof visibility.bldgA === 'boolean') {
-            const bldgVisible = typeof visibility.building === 'boolean' ? visibility.building : visibility.bldgA;
-            this.setBuildingVisible(bldgVisible);
         }
         this.syncTargetMarkers();
-    }
-
-    /**
-     * OSM 3D立体建物 (OpenFreeMap fill-extrusion) の表示切替
-     * 底面 (フットプリント) は完全不透明 (1.0) で地面をカバーし、立体部分はユーザー指定の透明度で描画
-     */
-    setBuildingVisible(visible) {
-        if (!this.map || !this.isMapLoaded) return;
-        const sourceId = 'openfreemap-buildings';
-        const footprintLayerId = 'osm-building-footprints';
-        const layerId = 'osm-3d-buildings';
-
-        if (visible && !this.map.getLayer(layerId)) {
-            if (!this.map.getSource(sourceId)) {
-                this.map.addSource(sourceId, {
-                    type: 'vector',
-                    url: 'https://tiles.openfreemap.org/planet',
-                    minzoom: 13,
-                    maxzoom: 14
-                });
-            }
-            const beforeId = this.map.getLayer(this.ribbonLayer.id) ? this.ribbonLayer.id : undefined;
-
-            // 1. 底面 (フットプリント) レイヤー: 地面を完全不透明 (1.0) で目隠し・接地
-            if (!this.map.getLayer(footprintLayerId)) {
-                this.map.addLayer({
-                    id: footprintLayerId,
-                    type: 'fill',
-                    source: sourceId,
-                    'source-layer': 'building',
-                    minzoom: 13,
-                    layout: {
-                        visibility: 'visible'
-                    },
-                    paint: {
-                        'fill-color': '#e2e8f0',
-                        'fill-opacity': 1.0
-                    }
-                }, beforeId);
-            }
-
-            // 2. 3D立体建物レイヤー: 低層=白 〜 高層=ライトグレー、透明度はスライダーで調整
-            this.map.addLayer({
-                id: layerId,
-                type: 'fill-extrusion',
-                source: sourceId,
-                'source-layer': 'building',
-                minzoom: 13,
-                layout: {
-                    visibility: 'visible'
-                },
-                paint: {
-                    // 低層は白系、高層はライトグレーへ変化 (暗くならず軽やかで清潔感のある配色)
-                    'fill-extrusion-color': [
-                        'interpolate', ['linear'],
-                        ['coalesce', ['get', 'render_height'], 6],
-                        0, '#ffffff',    // 低層 (〜10m): 純白
-                        15, '#f8fafc',   // 中低層 (〜15m): スノーホワイト
-                        40, '#f1f5f9',   // 中層 (〜40m): 薄いクールグレー
-                        80, '#e2e8f0',   // 高層 (〜80m): ソフトライトグレー
-                        140, '#cbd5e1'   // 超高層 (140m+): ライトグレー
-                    ],
-                    'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-                    'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-                    'fill-extrusion-opacity': this.buildingOpacity,
-                    'fill-extrusion-vertical-gradient': true
-                }
-            }, beforeId);
-            return;
-        }
-
-        if (this.map.getLayer(footprintLayerId)) {
-            this.map.setLayoutProperty(footprintLayerId, 'visibility', visible ? 'visible' : 'none');
-        }
-        if (this.map.getLayer(layerId)) {
-            this.map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none');
-        }
-    }
-
-    /**
-     * 3D立体建物の不透明度 (透明度) をリアルタイム設定 (0.05〜1.0)
-     */
-    setBuildingOpacity(opacity) {
-        this.buildingOpacity = clamp(opacity, 0.05, 1.0);
-        if (this.map && this.map.getLayer('osm-3d-buildings')) {
-            this.map.setPaintProperty('osm-3d-buildings', 'fill-extrusion-opacity', this.buildingOpacity);
-        }
-    }
-
-    setOsmBuildingVisible(visible) {
-        this.setBuildingVisible(visible);
     }
 
     updateRiderAndCamera(state, duration = 0, isMoving = false, forceCamera = false) {
         this.lastState = state;
         this.syncTargetMarkers(state);
-
-        // ルートメッシュ上を走る 3D 走行点を更新
-        this.ribbonLayer?.updateRider(state);
 
         if (forceCamera || (!this.cam.isTransitioning && this.cam.mode !== 'free')) {
             this.applyCameraTarget(state, duration, isMoving, forceCamera);
@@ -353,18 +340,17 @@ export class MapViewController {
 
     setCameraMode(mode, currentState) {
         this.cam.mode = mode;
-        if (this.map) {
-            const action = mode === 'free' ? 'enable' : 'disable';
-            this.map.dragPan[action]();
-            this.map.dragRotate[action]();
-            this.map.touchPitch?.[action]();
-            this.map.touchZoomRotate?.[action]();
+        if (this.viewer && !this.viewer.isDestroyed()) {
+            const isFree = mode === 'free';
+            if (isFree) {
+                // lookAt ロックを解除して自由飛行モードへ
+                this.viewer.camera.lookAtTransform(window.Cesium.Matrix4.IDENTITY);
+            }
+            this.viewer.scene.screenSpaceCameraController.enableInputs = isFree;
         }
         if (mode !== 'free' && currentState) {
             this.cam.bearing = null;
-            this.cam.isTransitioning = true;
-            this.applyCameraTarget(currentState, 2000);
-            setTimeout(() => { this.cam.isTransitioning = false; }, 2000);
+            this.applyCameraTarget(currentState, 0, false, true);
         }
     }
 
@@ -405,7 +391,7 @@ export class MapViewController {
 
         container.addEventListener('pointerdown', (e) => {
             if (this.cam.mode !== 'track') return;
-            if (e.target.closest('#top-bar, #hud-metrics, #bottom-bar, .floating-dialog, .compass-widget')) return;
+            if (e.target.closest('#top-bar, #hud-metrics, #bottom-bar, .floating-dialog, .compass-widget, .cesium-credits-bar')) return;
 
             isDragging = true;
             startX = e.clientX;
@@ -415,17 +401,8 @@ export class MapViewController {
             pendingPitch = startPitch;
             pendingOrbit = startOrbit;
 
-            // 現在ポイント（ライダー位置）の画面Y座標を取得し、上下どちらをタップしたか判定
             const rect = container.getBoundingClientRect();
-            let riderScreenY = rect.top + rect.height * 0.65;
-            if (this.map && this.lastState) {
-                try {
-                    const pt = this.map.project([this.lastState.lon, this.lastState.lat]);
-                    if (pt && typeof pt.y === 'number') {
-                        riderScreenY = rect.top + pt.y;
-                    }
-                } catch {}
-            }
+            const riderScreenY = rect.top + rect.height * 0.65;
             isAboveRider = startY < riderScreenY;
 
             container.setPointerCapture?.(e.pointerId);
@@ -438,11 +415,7 @@ export class MapViewController {
             const dx = e.clientX - startX;
             const dy = e.clientY - startY;
 
-            // 1. 縦スワイプ: ピッチ調整 (20〜75度)
             const nextPitch = clamp(Math.round((startPitch - dy * 0.2) * 10) / 10, 20, 75);
-
-            // 2. 横スワイプ: アングル(orbit)調整 (-180〜180度)
-            // 現在ポイント（ライダー位置）の上下を境に反応を反転
             const direction = isAboveRider ? 1 : -1;
             const deltaAngle = dx * 0.35 * direction;
             const nextOrbit = clamp(Math.round(startOrbit + deltaAngle), -180, 180);
@@ -468,6 +441,20 @@ export class MapViewController {
         };
         container.addEventListener('pointerup', endDrag);
         container.addEventListener('pointercancel', endDrag);
+
+        // Track モード時のマウスホイールによるズーム調整
+        container.addEventListener('wheel', (e) => {
+            if (this.cam.mode !== 'track') return;
+            if (e.target.closest('.floating-dialog, #hud-metrics, #bottom-bar')) return;
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.25 : -0.25;
+            const nextZoom = clamp(Math.round((this.cam.zoom + delta) * 10) / 10, 13.0, 18.0);
+            if (nextZoom !== this.cam.zoom) {
+                this.cam.zoom = nextZoom;
+                this.onCameraChange?.({ zoom: this.cam.zoom });
+                if (this.lastState) this.applyCameraTarget(this.lastState, 0);
+            }
+        }, { passive: false });
     }
 
     setCameraParams({ pitch, zoom, orbit, smooth }, currentState) {
@@ -479,15 +466,41 @@ export class MapViewController {
     }
 
     resize(currentState) {
-        if (!this.map) return;
-        this.map.resize();
+        if (!this.viewer || this.viewer.isDestroyed()) return;
+        this.viewer.resize();
         if (this.cam.mode !== 'free' && currentState) this.applyCameraTarget(currentState, 0);
     }
 
-    applyCameraTarget(state, duration = 0, isMoving = false, forceCamera = false) {
-        if (!this.map || (!forceCamera && this.cam.mode === 'free') || !state) return;
+    /**
+     * ライダー位置の実際の地表高度（Google 3D Tiles 楕円体高）をサンプリング＆スムージング
+     */
+    sampleTargetHeight(lon, lat, fallbackGpxAlt = 0) {
+        const Cesium = window.Cesium;
+        const use3d = !!(this.googleTileset && this.googleTileset.show);
+        let rawAlt = use3d ? (fallbackGpxAlt + 37.0) : 0;
 
-        const targetPitch = this.cam.pitch;
+        if (use3d && this.viewer?.scene) {
+            try {
+                const carto = Cesium.Cartographic.fromDegrees(lon, lat);
+                const sampled = this.viewer.scene.sampleHeight(carto, [this.riderEntity, this.fwdEntity, this.bwdEntity]);
+                if (typeof sampled === 'number' && !isNaN(sampled) && sampled > -500 && sampled < 9000) {
+                    rawAlt = sampled;
+                }
+            } catch {}
+        }
+
+        if (this.smoothedGroundAlt === null) {
+            this.smoothedGroundAlt = rawAlt;
+        } else {
+            this.smoothedGroundAlt += (rawAlt - this.smoothedGroundAlt) * 0.25;
+        }
+        return this.smoothedGroundAlt;
+    }
+
+    applyCameraTarget(state, duration = 0, isMoving = false, forceCamera = false) {
+        if (!this.viewer || this.viewer.isDestroyed() || (!forceCamera && this.cam.mode === 'free') || !state) return;
+        const Cesium = window.Cesium;
+
         const targetBearing = (state.bearing - this.cam.orbit + 360) % 360;
 
         if (this.cam.smooth === 0 || this.cam.bearing === null || duration > 0 || !isMoving) {
@@ -501,19 +514,30 @@ export class MapViewController {
             this.cam.bearing = (this.cam.bearing + step + 360) % 360;
         }
 
-        const cameraOptions = {
-            center: [state.lon, state.lat],
-            pitch: targetPitch,
-            bearing: this.cam.bearing,
-            zoom: this.cam.zoom,
-            padding: this.getCameraPadding(),
-            duration,
-            essential: true
-        };
+        // MapLibre 互換の zoom (13.0〜18.0) → カメラ距離 (m)
+        const range = 140 * Math.pow(2, 16.5 - this.cam.zoom);
+        // MapLibre 互換の pitch (20〜75°) → Cesium pitch (-70°〜-15°)
+        const pitchRad = Cesium.Math.toRadians(clamp(this.cam.pitch - 90, -85, -8));
+        const headingRad = Cesium.Math.toRadians(this.cam.bearing);
 
-        if (duration > 0) this.map.easeTo(cameraOptions);
-        else this.map.jumpTo(cameraOptions);
+        // ライダーを画面下寄りに配置するため、進行方向へ少し前方を注視
+        const lookAheadMeters = range * 0.26;
+        const latRad = Cesium.Math.toRadians(state.lat);
+        const dLat = (lookAheadMeters * Math.cos(headingRad)) / 111320;
+        const dLon = (lookAheadMeters * Math.sin(headingRad)) / (111320 * Math.max(0.2, Math.cos(latRad)));
 
+        const groundAlt = this.sampleTargetHeight(state.lon, state.lat, state.alt || 0);
+        const targetPos = Cesium.Cartesian3.fromDegrees(state.lon + dLon, state.lat + dLat, groundAlt + 2.0);
+
+        this.viewer.camera.lookAt(
+            targetPos,
+            new Cesium.HeadingPitchRange(headingRad, pitchRad, range)
+        );
+        if (this.cam.mode === 'free') {
+            this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+        }
+
+        // コンパスを最新方位へ同期
         this.onCameraChange?.({ bearing: this.cam.bearing });
     }
 }

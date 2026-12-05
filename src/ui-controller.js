@@ -72,7 +72,11 @@ export class UIController {
             bleStatusText: $('ble-status-text'),
             testSlopeSlider: $('test-slope-slider'),
             testSlopeVal: $('test-slope-val'),
-            btnLfoToggle: $('btn-lfo-toggle')
+            btnLfoToggle: $('btn-lfo-toggle'),
+            googleApiKeyInput: $('google-api-key-input'),
+            btnApplyGoogleKey: $('btn-apply-google-key'),
+            googleKeyStatus: $('google-key-status'),
+            camEarthModeVal: $('cam-earth-mode-val')
         };
 
         this.bindEvents();
@@ -212,11 +216,9 @@ export class UIController {
         on(el.camFreeBtn, 'click', () => cb.onToggleCameraFree?.());
         on(el.compassBtn, 'click', () => cb.onResetNorth?.());
 
-        // 等高線・3D建物・注視点 SHOW ボタン（初期非表示、押すと点灯して表示）
+        // 3D Earth・注視点 SHOW ボタン
         [
-            ['btn-toggle-contour', 'contour'],
-            ['btn-toggle-bldg', 'building'],
-            ['btn-toggle-bldg-a', 'building'],
+            ['btn-toggle-3d-earth', 'earth3d'],
             ['btn-toggle-fwd-marker', 'fwd'],
             ['btn-toggle-bwd-marker', 'bwd']
         ].forEach(([id, key]) => {
@@ -227,23 +229,21 @@ export class UIController {
                 visible = !visible;
                 btn.classList.toggle('active', visible);
                 cb.onToggleMarker?.(key, visible);
-                if (key === 'building') {
-                    const slider = $('bldg-opacity-slider');
-                    if (slider) slider.style.opacity = visible ? '1' : '0.4';
-                }
             });
         });
 
-        // 3D立体建物の不透明度 (透明度) スライダー
-        const bldgSlider = $('bldg-opacity-slider');
-        const bldgVal = $('bldg-opacity-val');
-        if (bldgSlider) {
-            on(bldgSlider, 'input', (e) => {
-                const val = parseFloat(e.target.value);
-                if (bldgVal) bldgVal.textContent = `${Math.round(val * 100)}%`;
-                cb.onBuildingOpacityChange?.(val);
-            });
-        }
+        // Google Earth 3D Map API キー適用 (セッティングダイアログ)
+        const submitGoogleKey = () => {
+            const key = (el.googleApiKeyInput?.value || '').trim();
+            cb.onGoogleApiKeyApply?.(key);
+        };
+        on(el.btnApplyGoogleKey, 'click', submitGoogleKey);
+        on(el.googleApiKeyInput, 'keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitGoogleKey();
+            }
+        });
 
         // カメラ調整スライダー一括バインド (camControls と CAM_SLIDER_FORMATTERS を共有)
         for (const [key, ctrl] of Object.entries(this.camControls)) {
@@ -463,6 +463,26 @@ export class UIController {
             if (ctrl?.val && fmt) {
                 ctrl.val.textContent = fmt(val);
             }
+        }
+    }
+
+    setGoogleApiKeyValue(key) {
+        if (this.el.googleApiKeyInput) {
+            this.el.googleApiKeyInput.value = key || '';
+        }
+    }
+
+    updateGoogleApiStatus(status, message) {
+        const { googleKeyStatus, camEarthModeVal } = this.el;
+        if (googleKeyStatus) {
+            googleKeyStatus.textContent = message || '';
+            googleKeyStatus.className = 'api-key-status';
+            if (status === 'ok' || status === 'loading' || status === 'error') {
+                googleKeyStatus.classList.add(status);
+            }
+        }
+        if (camEarthModeVal) {
+            camEarthModeVal.textContent = status === 'ok' ? '3D HD' : (status === 'loading' ? 'LOAD' : 'SAT');
         }
     }
 }

@@ -48,7 +48,7 @@ class App {
                 this.updateState(this.currentProgress, true);
             },
             onToggleMarker: (type, isVisible) => this.mapView.setMarkerVisibility({ [type]: isVisible }),
-            onBuildingOpacityChange: (opacity) => this.mapView.setBuildingOpacity(opacity),
+            onGoogleApiKeyApply: (key) => this.applyGoogleApiKey(key),
             onResetNorth: () => {
                 this.mapView.setCameraParams({ orbit: 0 }, this.currentState());
                 this.ui.syncCameraParams({ orbit: 0 });
@@ -74,8 +74,20 @@ class App {
         this.chart.setCourse(this.course);
 
         const startState = this.currentState();
-        this.mapView = new MapViewController('map', startState, (params) => this.ui.syncCameraParams(params));
+        this.mapView = new MapViewController(
+            'map',
+            startState,
+            (params) => this.ui.syncCameraParams(params),
+            (status, msg) => this.ui.updateGoogleApiStatus(status, msg)
+        );
         this.mapView.setCourse(this.course, startState);
+
+        // 保存済みの Google Map Tiles API キーがあれば起動時に自動適用
+        const savedGoogleKey = (localStorage.getItem('aerovelo_google_3d_key') || '').trim();
+        if (savedGoogleKey) {
+            this.ui.setGoogleApiKeyValue(savedGoogleKey);
+            this.mapView.setGoogleApiKey(savedGoogleKey);
+        }
 
         // 3. イベント配線 & メインループ開始
         this.setupBleEvents();
@@ -97,6 +109,16 @@ class App {
         this.mapView.resize(this.currentState());
         this.chart.resize();
         this.chart.draw();
+    }
+
+    applyGoogleApiKey(rawKey) {
+        const key = (rawKey || '').trim();
+        if (key) {
+            localStorage.setItem('aerovelo_google_3d_key', key);
+        } else {
+            localStorage.removeItem('aerovelo_google_3d_key');
+        }
+        this.mapView.setGoogleApiKey(key);
     }
 
     // --- Course & GPX Management ---

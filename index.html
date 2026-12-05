@@ -8,37 +8,28 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=2.4.44">
-    
-    <!-- MapLibre GL JS (3D Terrain, Satellite & Real-time Full-screen Contours) -->
-    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
-    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-    <script src="https://unpkg.com/maplibre-contour@0.0.5/dist/index.min.js"></script>
-    <!-- Three.js (for True 3D Course Ribbon & Google 3D Tiles) -->
-    <script type="importmap">
-    {
-        "imports": {
-            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-        }
-    }
-    </script>
+    <link rel="stylesheet" href="style.css?v=3.0.0">
+
+    <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
+    <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Cesium.js"></script>
 </head>
 <body>
     <!-- Fullscreen 3D Map Container -->
     <div id="map"></div>
+    <div id="cesium-credits" class="cesium-credits-bar"></div>
 
     <!-- 画面最上段バー: タイトル, コース名(クリックでコース選定), アクション (⚙️ 🎥 ⛶) -->
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v2.4.44</span>
+            <span class="version-badge" id="app-version">v3.0.0</span>
         </div>
         <div class="top-course-group">
             <span id="course-name-display" class="top-course-title" title="クリックでコース選定・標高補正">読み込み中...</span>
         </div>
         <div class="top-actions-group">
-            <button type="button" id="btn-modal-settings" class="icon-btn" title="スマートトレーナー連携">⚙️</button>
+            <button type="button" id="btn-modal-settings" class="icon-btn" title="設定・センサー・Google APIキー">⚙️</button>
             <button type="button" id="btn-toggle-cam-dialog" class="icon-btn" title="カメラ調整">🎥</button>
             <button type="button" id="btn-fullscreen" class="icon-btn" title="全画面表示 (F11)">⛶</button>
         </div>
@@ -128,19 +119,11 @@
         <div class="camera-layer-box">
             <div class="label-row">
                 <div class="label-with-btn">
-                    <label>Contour</label>
-                    <button type="button" id="btn-toggle-contour" class="btn mini-cam-free marker-toggle-btn" title="等高線 (5m) の表示切替">SHOW</button>
+                    <label>3D Earth</label>
+                    <button type="button" id="btn-toggle-3d-earth" class="btn mini-cam-free marker-toggle-btn active" title="Google Earth Photorealistic 3D Tiles 表示切替">SHOW</button>
                 </div>
-                <span class="sub-val">5m</span>
+                <span id="cam-earth-mode-val" class="sub-val">HD</span>
             </div>
-            <div class="label-row" style="margin-top: 2px;">
-                <div class="label-with-btn">
-                    <label for="bldg-opacity-slider">Building</label>
-                    <button type="button" id="btn-toggle-bldg" class="btn mini-cam-free marker-toggle-btn active" title="3D立体建物表示 (OSM Buildings)">SHOW</button>
-                </div>
-                <span id="bldg-opacity-val" class="sub-val">85%</span>
-            </div>
-            <input type="range" id="bldg-opacity-slider" min="0.1" max="1.0" step="0.05" value="0.85" title="建物の不透明度 (透明度)">
         </div>
         <div id="camera-adjust-box" class="camera-adjust-box">
             <div class="label-row" style="margin-bottom: 2px;">
@@ -236,10 +219,10 @@
         </div>
     </div>
 
-    <!-- デバイス・センサー連携フローティングダイアログ (⚙️ ボタンクリックで展開、他場所タップで消去) -->
+    <!-- 設定・デバイス・センサー連携フローティングダイアログ (⚙️ ボタンクリックで展開、他場所タップで消去) -->
     <div id="modal-settings" class="floating-dialog device-dialog" style="display: none;">
         <div class="dialog-header">
-            <span class="dialog-title">DEVICE / SENSOR</span>
+            <span class="dialog-title">SETTINGS / SENSOR</span>
         </div>
         <div class="modal-body">
             <!-- 3連ボタン種別セレクタ & 接続ボタン -->
@@ -300,9 +283,18 @@
                     </div>
                 </div>
             </div>
+            <!-- Google Earth 高精細 3D マップ (Map Tiles API キー設定) -->
+            <div class="settings-section">
+                <div class="settings-sec-title">🌍 Google Earth 3D Map</div>
+                <div class="api-key-row">
+                    <input type="password" id="google-api-key-input" class="api-key-input" placeholder="Map Tiles API Key" autocomplete="off" spellcheck="false" title="Google Maps Platform (Map Tiles API) キーを入力（空欄で適用すると解除）">
+                    <button type="button" id="btn-apply-google-key" class="btn primary mini-apply-btn">適用</button>
+                </div>
+                <div id="google-key-status" class="api-key-status">未設定 (衛星写真モード)</div>
+            </div>
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=2.4.44"></script>
+    <script type="module" src="src/main.js?v=3.0.0"></script>
 </body>
 </html>
