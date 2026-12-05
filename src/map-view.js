@@ -107,9 +107,13 @@ export class MapViewController {
             fullscreenButton: false,
             vrButton: false,
             creditContainer: document.getElementById('cesium-credits') || undefined,
+            useBrowserRecommendedResolution: false,
             msaaSamples: 4,
             requestRenderMode: false
         });
+
+        // HiDPI (Retina / Windows拡大率) ネイティブ解像度 + FXAA でジャギーを徹底軽減
+        this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 2.0);
 
         const { scene, camera } = this.viewer;
         scene.globe.show = true;
@@ -118,6 +122,9 @@ export class MapViewController {
         scene.skyAtmosphere.show = true;
         scene.fog.enabled = true;
         scene.highDynamicRange = false;
+        if (scene.postProcessStages?.fxaa) {
+            scene.postProcessStages.fxaa.enabled = true;
+        }
 
         // フォールバック用 ESRI World Imagery (APIキー未設定時・3D Earth OFF時)
         Cesium.ArcGisMapServerImageryProvider.fromUrl(
@@ -211,10 +218,10 @@ export class MapViewController {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 6,
+                maximumScreenSpaceError: 4,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
-                dynamicScreenSpaceErrorFactor: 4.0,
+                dynamicScreenSpaceErrorFactor: 2.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true
@@ -373,7 +380,7 @@ export class MapViewController {
             if (filtered.length < 2) continue;
 
             if (seg.isBridge && use3d) {
-                // ブリッジ前後30m拡張区間: 両端の実測地表高度 (+1.5m) を直線補間で結ぶ 3D ライン
+                // ブリッジ前後30m拡張区間: 両端の実測地表高度 (+1.5m) を直線補間で結ぶ 3D ネオン発光ライン
                 const p0 = filtered[0];
                 const p1 = filtered[filtered.length - 1];
                 const d0 = p0.dist || 0;
@@ -390,46 +397,79 @@ export class MapViewController {
                 }
 
                 const positions3d = Cesium.Cartesian3.fromDegreesArrayHeights(flatDegHeight);
+                // 外側シアン・ネオングロー
                 this.routeEntities.push(this.viewer.entities.add({
                     polyline: {
                         positions: positions3d,
-                        width: 9,
+                        width: 16,
                         clampToGround: false,
-                        material: new Cesium.PolylineOutlineMaterialProperty({
-                            color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
-                            outlineWidth: 2,
-                            outlineColor: Cesium.Color.WHITE.withAlpha(0.85)
+                        material: new Cesium.PolylineGlowMaterialProperty({
+                            glowPower: 0.35,
+                            taperPower: 1.0,
+                            color: Cesium.Color.fromCssColorString('#06b6d4')
                         }),
-                        depthFailMaterial: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.45)
+                        depthFailMaterial: new Cesium.PolylineGlowMaterialProperty({
+                            glowPower: 0.25,
+                            color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.45)
+                        })
+                    }
+                }));
+                // 中心ホワイト・アイスブルー光芯
+                this.routeEntities.push(this.viewer.entities.add({
+                    polyline: {
+                        positions: positions3d,
+                        width: 5,
+                        clampToGround: false,
+                        material: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.95),
+                        depthFailMaterial: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.4)
                     }
                 }));
             } else {
-                // 通常区間: 単色 ColorMaterialProperty (白枠＋シアン本体) の2層で地面・3D Tiles に密着
+                // 通常区間: 実寸幅 (3.6m 外帯 + 1.4m 内帯) の 3D Corridor リボン ＋ 発光センター光芯
+                // 遠近法により手前は道路幅いっぱいに広がり、奥へ向かって自然に細くなるネオン表現
                 const flatDegrees = [];
                 for (const p of filtered) {
                     flatDegrees.push(p.lon, p.lat);
                 }
                 const positions = Cesium.Cartesian3.fromDegreesArray(flatDegrees);
 
+                // 1層目: 実寸 3.6m 幅の淡いシアン発光オーラ帯
                 this.routeEntities.push(this.viewer.entities.add({
-                    polyline: {
+                    corridor: {
                         positions,
-                        width: 11,
-                        clampToGround: true,
+                        width: 3.6,
+                        cornerType: Cesium.CornerType.ROUNDED,
                         classificationType: Cesium.ClassificationType.BOTH,
-                        material: Cesium.Color.WHITE.withAlpha(0.78),
+                        material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.32),
                         zIndex: 1
                     }
                 }));
 
+                // 2層目: 実寸 1.4m 幅の高輝度ネオンシアン帯
+                this.routeEntities.push(this.viewer.entities.add({
+                    corridor: {
+                        positions,
+                        width: 1.4,
+                        cornerType: Cesium.CornerType.ROUNDED,
+                        classificationType: Cesium.ClassificationType.BOTH,
+                        material: Cesium.Color.fromCssColorString('#22d3ee').withAlpha(0.75),
+                        zIndex: 2
+                    }
+                }));
+
+                // 3層目: 中心を走る高輝度ネオングロー光芯 (遠景視認性＋発光感)
                 this.routeEntities.push(this.viewer.entities.add({
                     polyline: {
                         positions,
-                        width: 7,
+                        width: 8,
                         clampToGround: true,
                         classificationType: Cesium.ClassificationType.BOTH,
-                        material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.95),
-                        zIndex: 2
+                        material: new Cesium.PolylineGlowMaterialProperty({
+                            glowPower: 0.35,
+                            taperPower: 1.0,
+                            color: Cesium.Color.fromCssColorString('#e0f2fe')
+                        }),
+                        zIndex: 3
                     }
                 }));
             }
@@ -658,6 +698,7 @@ export class MapViewController {
 
     resize(currentState) {
         if (!this.viewer || this.viewer.isDestroyed()) return;
+        this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 2.0);
         this.viewer.resize();
         if (this.cam.mode !== 'free' && currentState) this.applyCameraTarget(currentState, 0);
     }
