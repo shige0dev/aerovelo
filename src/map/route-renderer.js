@@ -155,7 +155,7 @@ export class RouteRenderer {
             }
         }));
 
-        // リボン中央上を走る高輝度ネオングロー芯線
+        // リボン中央上を走る高輝度ネオングロー芯線（表側のみ・建物の後ろは自然に遮蔽）
         this.routeEntities.push(this.viewer.entities.add({
             polyline: {
                 positions: glowPositions,
@@ -165,10 +165,20 @@ export class RouteRenderer {
                     glowPower: 0.35,
                     taperPower: 1.0,
                     color: Cesium.Color.fromCssColorString('#e0f2fe')
-                }),
-                depthFailMaterial: new Cesium.PolylineGlowMaterialProperty({
-                    glowPower: 0.25,
-                    color: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.45)
+                })
+            }
+        }));
+
+        // 建物・地形の後ろに隠れた区間のみ極細・超薄い破線でゴースト表示
+        this.routeEntities.push(this.viewer.entities.add({
+            polyline: {
+                positions: glowPositions,
+                width: 2,
+                clampToGround: false,
+                material: Cesium.Color.TRANSPARENT,
+                depthFailMaterial: new Cesium.PolylineDashMaterialProperty({
+                    color: Cesium.Color.fromCssColorString('#38bdf8').withAlpha(0.22),
+                    dashLength: 10
                 })
             }
         }));

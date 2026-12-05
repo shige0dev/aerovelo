@@ -44,7 +44,7 @@ body {
 .sub-val { font-size: 0.68rem; font-weight: 700; color: var(--accent); font-family: var(--font-mono); }
 
 /* 共通ボタンスタイル */
-.btn, .icon-btn, .action-item, .ble-btn, .gsi-btn, .mini-scan-btn {
+.btn, .icon-btn, .action-item, .ble-btn, .mini-scan-btn {
     display: flex; align-items: center; justify-content: center;
     border-radius: 4px; cursor: pointer; line-height: 1; white-space: nowrap;
     text-decoration: none; border: 1px solid transparent; transition: all 0.15s ease;
@@ -294,7 +294,7 @@ input[type="range"]::-webkit-slider-thumb {
 .dialog-title { font-size: 0.6rem; font-weight: 700; color: var(--muted); letter-spacing: 0.05em; }
 .btn.mini-cam-free { flex: none; min-height: 16px; padding: 0 5px; font-size: 0.54rem; }
 
-.camera-layer-box, .camera-adjust-box {
+.camera-adjust-box {
     margin-top: 2px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 5px; padding: 5px 6px; display: flex; flex-direction: column; gap: 3px; transition: opacity 0.2s ease;
 }
@@ -315,10 +315,6 @@ input[type="range"]::-webkit-slider-thumb {
 .gpx-actions-row, .compact-scan-row, .ble-bar { display: flex; align-items: center; gap: 4px; justify-content: space-between; }
 .action-item.action-btn { background: rgba(0, 240, 255, 0.1); border-color: rgba(0, 240, 255, 0.3); color: var(--accent); }
 .action-item.action-link { background: rgba(255, 255, 255, 0.05); color: #cbd5e1; }
-
-.gsi-btn { width: 100%; background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; font-size: 0.63rem; font-weight: 600; padding: 3px 4px; gap: 5px; }
-.gsi-btn.active { background: rgba(16, 185, 129, 0.28); border-color: var(--flat); color: #fff; }
-.gsi-indicator { width: 6px; height: 6px; border-radius: 50%; background: #6ee7b7; box-shadow: 0 0 6px rgba(110, 231, 183, 0.6); }
 
 .structure-summary-box {
     margin-top: 2px; padding: 4px 6px; border-radius: 4px;
