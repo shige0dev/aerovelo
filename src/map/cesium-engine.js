@@ -58,7 +58,9 @@ export class CesiumEngine {
         scene.skyBox.show = false;
         scene.sun.show = false;
         scene.moon.show = false;
-        scene.fog.enabled = false;
+        // ごく薄いフォグのみ有効化し、見た目を霞ませず何十km先の無駄な超遠景タイル要求を防止
+        scene.fog.enabled = true;
+        scene.fog.density = 0.00008;
         scene.highDynamicRange = false;
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
@@ -108,11 +110,13 @@ export class CesiumEngine {
                 maximumScreenSpaceError: 8,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
-                dynamicScreenSpaceErrorFactor: 2.0,
+                dynamicScreenSpaceErrorFactor: 4.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true,
-                foveatedScreenSpaceError: false,
+                foveatedScreenSpaceError: true,
+                foveatedTimeDelay: 0.05,
+                progressiveResolutionHeightFraction: 0.5,
                 cullRequestsWhileMoving: false,
                 loadSiblings: false
             });
