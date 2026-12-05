@@ -139,34 +139,27 @@ export class RouteRenderer {
         const ribbonPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatRibbon);
         const glowPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatGlow);
 
-        // 実寸 3.0m 幅 × 厚さ 0.10m の 3D ネオンリボン帯
-        const ribbonShape = [
-            new Cesium.Cartesian2(-1.5, -0.05),
-            new Cesium.Cartesian2(1.5, -0.05),
-            new Cesium.Cartesian2(1.5, 0.05),
-            new Cesium.Cartesian2(-1.5, 0.05)
-        ];
-
-        this.routeEntities.push(this.viewer.entities.add({
-            polylineVolume: {
-                positions: ribbonPositions,
-                shape: ribbonShape,
-                cornerType: Cesium.CornerType.ROUNDED,
-                material: Cesium.Color.fromCssColorString('#06b6d4').withAlpha(0.75)
-            }
-        }));
-
-        // リボン中央上を走る高輝度ネオングロー芯線（表側のみ・建物の後ろは自然に遮蔽）
+        // 軽量ネオン外層（重い polylineVolume の代わりに GPU 軽量な PolylineGlow でネオン帯を表現）
         this.routeEntities.push(this.viewer.entities.add({
             polyline: {
-                positions: glowPositions,
-                width: 9,
+                positions: ribbonPositions,
+                width: 16,
                 clampToGround: false,
                 material: new Cesium.PolylineGlowMaterialProperty({
                     glowPower: 0.35,
                     taperPower: 1.0,
-                    color: Cesium.Color.fromCssColorString('#e0f2fe')
+                    color: Cesium.Color.fromCssColorString('#06b6d4')
                 })
+            }
+        }));
+
+        // リボン中央上を走る高輝度光芯線（表側のみ・建物の後ろは自然に遮蔽）
+        this.routeEntities.push(this.viewer.entities.add({
+            polyline: {
+                positions: glowPositions,
+                width: 4,
+                clampToGround: false,
+                material: Cesium.Color.fromCssColorString('#e0f2fe').withAlpha(0.95)
             }
         }));
 

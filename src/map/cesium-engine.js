@@ -50,17 +50,20 @@ export class CesiumEngine {
         scene.globe.show = false; // Google Photorealistic 3D Tiles 専任
         scene.backgroundColor = Cesium.Color.fromCssColorString('#0a0f1d');
         scene.skyAtmosphere.show = true;
-        scene.fog.enabled = true;
+        scene.skyBox.show = false;
+        scene.sun.show = false;
+        scene.moon.show = false;
+        scene.fog.enabled = false;
         scene.highDynamicRange = false;
         if (scene.postProcessStages?.fxaa) {
-            scene.postProcessStages.fxaa.enabled = true;
+            scene.postProcessStages.fxaa.enabled = false; // ポストプロセスパスを省いてFPS優先
         }
         scene.screenSpaceCameraController.enableInputs = false;
     }
 
     syncResolutionScale() {
         if (this.viewer && !this.viewer.isDestroyed()) {
-            this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 1.25);
+            this.viewer.resolutionScale = 1.0;
         }
     }
 
@@ -97,14 +100,17 @@ export class CesiumEngine {
             const url = `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(key)}`;
             const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
                 showCreditsOnScreen: true,
-                maximumScreenSpaceError: 12,
+                maximumScreenSpaceError: 16,
                 dynamicScreenSpaceError: true,
                 dynamicScreenSpaceErrorDensity: 0.00278,
                 dynamicScreenSpaceErrorFactor: 4.0,
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true,
-                foveatedScreenSpaceError: true
+                foveatedScreenSpaceError: true,
+                cullRequestsWhileMoving: true,
+                cullRequestsWhileMovingMultiplier: 60.0,
+                loadSiblings: false
             });
 
             if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {

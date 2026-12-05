@@ -13,6 +13,9 @@ class App {
         this.isPlaying = false;
         this.speedKmh = 25;
         this.lastFrameTime = 0;
+        this.fpsFrames = 0;
+        this.fpsLastCheck = 0;
+        this.fpsEl = document.getElementById('fps-badge');
 
         // 負荷制御ステート ('auto': コース連動, 'manual': 手動固定, 'lfo': 連続スキャン)
         this.loadMode = 'auto';
@@ -291,6 +294,19 @@ class App {
     }
 
     stepFrame(timestamp) {
+        // 実効 FPS 計測（0.5秒ごとに控えめ更新）
+        this.fpsFrames++;
+        if (!this.fpsLastCheck) this.fpsLastCheck = timestamp;
+        const fpsElapsed = timestamp - this.fpsLastCheck;
+        if (fpsElapsed >= 500) {
+            if (this.fpsEl) {
+                const fps = Math.round((this.fpsFrames * 1000) / fpsElapsed);
+                this.fpsEl.textContent = `${fps}fps`;
+            }
+            this.fpsFrames = 0;
+            this.fpsLastCheck = timestamp;
+        }
+
         // LFO スキャン実行（三角波: 0% ⇄ 7%）
         if (this.loadMode === 'lfo') {
             const period = Math.max(2, this.lfoPeriodSeconds);
