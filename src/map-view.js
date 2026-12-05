@@ -362,28 +362,52 @@ export class MapViewController {
         const rawGroundAlts = new Float64Array(n);
 
         if (use3d) {
-            // 2. 現地の Google 3D Tiles ジオイド高オフセットを自動キャリブレーション
-            //    (街路樹・ビル上端を避けるため下位 35% パーセンタイルを採用)
+            // 2. 現地の Google 3D Tiles ジオイド高オフセットを精密キャリブレーション
+            //    カメラ近傍（高精細タイルが確実にある現在地周辺）を優先サンプリングし、
+            //    ビル屋上や街路樹の上振れを除外するため最小値付近 (下位15%) を採用＋安全範囲クランプ
+            const centerDist = this.lastState?.distance ?? 0;
             const diffs = [];
-            const sampleStep = Math.max(1, Math.floor(n / 60));
-            for (let i = 0; i < n; i += sampleStep) {
-                const p = filtered[i];
-                const sampled = this.sampleRaw3DTileHeight(p.lon, p.lat);
-                if (sampled !== null) {
-                    diffs.push(sampled - (p.alt || 0));
+            // まず現在地周辺 (±250m) から高精細サンプリング
+            for (let i = 0; i < n; i++) {
+                const d = filtered[i].dist || 0;
+                if (Math.abs(d - centerDist) <= 250) {
+                    const sampled = this.sampleRaw3DTileHeight(filtered[i].lon, filtered[i].lat);
+                    if (sampled !== null) {
+                        diffs.push(sampled - (filtered[i].alt || 0));
+                    }
+                }
+            }
+            // 近傍で取れなかった場合のみコース全体からサンプリング
+            if (diffs.length < 5) {
+                const sampleStep = Math.max(1, Math.floor(n / 60));
+                for (let i = 0; i < n; i += sampleStep) {
+                    const p = filtered[i];
+                    const sampled = this.sampleRaw3DTileHeight(p.lon, p.lat);
+                    if (sampled !== null) {
+                        diffs.push(sampled - (p.alt || 0));
+                    }
                 }
             }
             if (diffs.length >= 1) {
                 diffs.sort((a, b) => a - b);
-                this.geoidOffset = diffs[Math.floor(diffs.length * 0.35)];
+                // ビルや並木を拾った上振れ値を避けるため下位 15% の値を採用
+                const candidate = diffs[Math.floor(diffs.length * 0.15)];
+                // 日本周辺（および世界標準）の妥当なジオイド高範囲 (+20m〜+48m) でガード
+                if (candidate >= 20.0 && candidate <= 48.0) {
+                    this.geoidOffset = candidate;
+                } else {
+                    this.geoidOffset = 37.0;
+                }
+            } else {
+                this.geoidOffset = 37.0;
             }
 
-            // 3. 各点の地盤高度を算出 (路面近傍の正常な実測値は採用し、街路樹等の突出外れ値は基準高を使用)
+            // 3. 各点の地盤高度を算出 (ビル・街路樹による +3m超の上振れを除外し、純粋な路面高を採用)
             for (let i = 0; i < n; i++) {
                 const p = filtered[i];
                 const baseAlt = (p.alt || 0) + this.geoidOffset;
                 const sampled = this.sampleRaw3DTileHeight(p.lon, p.lat);
-                if (sampled !== null && sampled >= baseAlt - 5.0 && sampled <= baseAlt + 5.0) {
+                if (sampled !== null && sampled >= baseAlt - 2.5 && sampled <= baseAlt + 2.5) {
                     rawGroundAlts[i] = sampled;
                 } else {
                     rawGroundAlts[i] = baseAlt;
