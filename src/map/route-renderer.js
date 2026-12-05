@@ -48,9 +48,13 @@ export class RouteRenderer {
         this.viewer = viewer;
         this.routeEntities = [];
         this.markerVisible = { fwd: false, bwd: false };
-        this.riderEntity = null;
-        this.fwdEntity = null;
-        this.bwdEntity = null;
+        this.billboards = null;
+        this.riderBillboard = null;
+        this.fwdBillboard = null;
+        this.bwdBillboard = null;
+        this._riderPos = new window.Cesium.Cartesian3();
+        this._fwdPos = new window.Cesium.Cartesian3();
+        this._bwdPos = new window.Cesium.Cartesian3();
         this.initMarkers(initialState);
     }
 
@@ -59,45 +63,42 @@ export class RouteRenderer {
         if (!Cesium || !this.viewer || this.viewer.isDestroyed()) return;
 
         const baseAlt = (startState.ellipAlt ?? ((startState.alt || 0) + 36.7)) + COURSE_ALT_OFFSET_M + 0.25;
+        const initPos = Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, baseAlt);
 
-        this.riderEntity = this.viewer.entities.add({
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, baseAlt),
-            billboard: {
-                image: createMarkerDataUrl('#06b6d4', 56),
-                width: 24,
-                height: 24,
-                heightReference: Cesium.HeightReference.NONE,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY
-            }
+        // 低レベル BillboardCollection を使用し、Entity再評価・遅延ゼロで直接座標更新
+        this.billboards = this.viewer.scene.primitives.add(
+            new Cesium.BillboardCollection({ scene: this.viewer.scene })
+        );
+
+        this.riderBillboard = this.billboards.add({
+            position: initPos,
+            image: createMarkerDataUrl('#06b6d4', 56),
+            width: 24,
+            height: 24,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
         });
 
-        this.fwdEntity = this.viewer.entities.add({
+        this.fwdBillboard = this.billboards.add({
             show: false,
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, baseAlt),
-            billboard: {
-                image: createMarkerDataUrl('#ef4444', 44, 'F'),
-                width: 20,
-                height: 20,
-                heightReference: Cesium.HeightReference.NONE,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY
-            }
+            position: initPos,
+            image: createMarkerDataUrl('#ef4444', 44, 'F'),
+            width: 20,
+            height: 20,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
         });
 
-        this.bwdEntity = this.viewer.entities.add({
+        this.bwdBillboard = this.billboards.add({
             show: false,
-            position: Cesium.Cartesian3.fromDegrees(startState.lon, startState.lat, baseAlt),
-            billboard: {
-                image: createMarkerDataUrl('#facc15', 44, 'B'),
-                width: 20,
-                height: 20,
-                heightReference: Cesium.HeightReference.NONE,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY
-            }
+            position: initPos,
+            image: createMarkerDataUrl('#facc15', 44, 'B'),
+            width: 20,
+            height: 20,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
         });
     }
 
     getAllEntities() {
-        return [this.riderEntity, this.fwdEntity, this.bwdEntity, ...this.routeEntities].filter(Boolean);
+        return [this.billboards, ...this.routeEntities].filter(Boolean);
     }
 
     /**
@@ -189,30 +190,36 @@ export class RouteRenderer {
     }
 
     /**
-     * 走行点（ライダー）および前後注視点マーカーを 3D コースリボンの直上へ配置
+     * 走行点（ライダー）および前後注視点マーカーを 3D コースリボンの直上へ直接更新（GC・遅延ゼロ）
      */
     syncMarkers(state) {
         const Cesium = window.Cesium;
         if (!state || !Cesium || !this.viewer || this.viewer.isDestroyed()) return;
 
-        if (this.riderEntity) {
+        if (this.riderBillboard) {
             const alt = state.ellipAlt + COURSE_ALT_OFFSET_M + 0.25;
-            this.riderEntity.position = Cesium.Cartesian3.fromDegrees(state.lon, state.lat, alt);
+            this.riderBillboard.position = Cesium.Cartesian3.fromDegrees(
+                state.lon, state.lat, alt, Cesium.Ellipsoid.WGS84, this._riderPos
+            );
         }
-        if (this.fwdEntity) {
+        if (this.fwdBillboard) {
             const visible = !!(state.fwdPoint && this.markerVisible.fwd);
-            this.fwdEntity.show = visible;
+            this.fwdBillboard.show = visible;
             if (visible) {
                 const alt = (state.fwdPoint.ellipAlt ?? state.ellipAlt) + COURSE_ALT_OFFSET_M + 0.25;
-                this.fwdEntity.position = Cesium.Cartesian3.fromDegrees(state.fwdPoint.lon, state.fwdPoint.lat, alt);
+                this.fwdBillboard.position = Cesium.Cartesian3.fromDegrees(
+                    state.fwdPoint.lon, state.fwdPoint.lat, alt, Cesium.Ellipsoid.WGS84, this._fwdPos
+                );
             }
         }
-        if (this.bwdEntity) {
+        if (this.bwdBillboard) {
             const visible = !!(state.bwdPoint && this.markerVisible.bwd);
-            this.bwdEntity.show = visible;
+            this.bwdBillboard.show = visible;
             if (visible) {
                 const alt = (state.bwdPoint.ellipAlt ?? state.ellipAlt) + COURSE_ALT_OFFSET_M + 0.25;
-                this.bwdEntity.position = Cesium.Cartesian3.fromDegrees(state.bwdPoint.lon, state.bwdPoint.lat, alt);
+                this.bwdBillboard.position = Cesium.Cartesian3.fromDegrees(
+                    state.bwdPoint.lon, state.bwdPoint.lat, alt, Cesium.Ellipsoid.WGS84, this._bwdPos
+                );
             }
         }
     }

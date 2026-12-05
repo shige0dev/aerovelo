@@ -17,6 +17,7 @@ class App {
         // 負荷制御ステート ('auto': コース連動, 'manual': 手動固定, 'lfo': 連続スキャン)
         this.loadMode = 'auto';
         this.manualSlope = 0.0;
+        this.lastSentSlope = null;
         this.lfoPeriodSeconds = 60;
         this.lfoStartTime = 0;
         this.camFwdMult = 2.0;
@@ -103,8 +104,15 @@ class App {
         this.ui.updateCourseMeta(this.course, this.currentProgress);
         this.updateState(0.0);
 
-        this.animate = this.animate.bind(this);
-        requestAnimationFrame(this.animate);
+        // Cesium の scene.preRender に完全同期（別々の rAF による 1 フレームズレ・飛び飛びを解消）
+        const hooked = this.mapView.onFrame((ts) => this.stepFrame(ts));
+        if (!hooked) {
+            const fallbackLoop = (ts) => {
+                this.stepFrame(ts);
+                requestAnimationFrame(fallbackLoop);
+            };
+            requestAnimationFrame(fallbackLoop);
+        }
         this.loadDefaultGPX('gpx/midousuji_4.20km_D45.gpx');
     }
 
@@ -217,6 +225,8 @@ class App {
 
     sendSlopeToTrainer(targetSlope) {
         const clampedSlope = clamp(targetSlope, 0.0, 7.0);
+        if (this.lastSentSlope === clampedSlope) return;
+        this.lastSentSlope = clampedSlope;
         this.ui.updateTrainerSlopeDisplay(clampedSlope);
         if (this.bleManager.isConnected) this.bleManager.sendSlope(clampedSlope);
     }
@@ -280,9 +290,7 @@ class App {
         this.mapView.updateRiderAndCamera(state, forceInstant ? 300 : 0, isMoving);
     }
 
-    animate(timestamp) {
-        requestAnimationFrame(this.animate);
-
+    stepFrame(timestamp) {
         // LFO スキャン実行（三角波: 0% ⇄ 7%）
         if (this.loadMode === 'lfo') {
             const period = Math.max(2, this.lfoPeriodSeconds);

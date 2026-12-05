@@ -36,6 +36,19 @@ export class MapViewController {
         return this.camera.mode;
     }
 
+    /**
+     * Cesium の 1 フレーム描画直前 (scene.preRender) に毎フレーム同期実行するフックを登録
+     * 走行計算・走行点座標更新・カメラ更新を 1 本のループ内で 0 フレーム遅延実行する
+     */
+    onFrame(callback) {
+        const viewer = this.engine.viewer;
+        if (viewer && !viewer.isDestroyed()) {
+            viewer.scene.preRender.addEventListener(() => callback(performance.now()));
+            return true;
+        }
+        return false;
+    }
+
     async setGoogleApiKey(apiKey) {
         const ok = await this.engine.setGoogleApiKey(apiKey);
         if (ok && this.currentCourse) {
