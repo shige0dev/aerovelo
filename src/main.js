@@ -150,9 +150,9 @@ class App {
 
     // --- Course & GPX Management ---
 
-    parseAndApplyGPX(gpxText, fallbackName) {
-        const { courseName, waypoints } = GPXParser.parse(gpxText);
-        const finalName = courseName !== 'カスタムコース' ? courseName : fallbackName.replace(/\.gpx$/i, '');
+    parseAndApplyGPX(fileText, fallbackName) {
+        const { courseName, waypoints } = GPXParser.parseAuto(fileText, fallbackName);
+        const finalName = courseName !== 'カスタムコース' ? courseName : fallbackName.replace(/\.(gpx|kml)$/i, '');
         const activeCourse = new GeoCourseManager(waypoints, finalName, this.slopeSource);
         this.course = activeCourse;
         this.setPlayState(false);

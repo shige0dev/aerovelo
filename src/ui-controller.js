@@ -314,9 +314,18 @@ export class UIController {
             });
         }
 
-        const fileInput = $('gpx-file-input');
-        on('btn-browse', 'click', (e) => { e.stopPropagation(); fileInput?.click(); });
-        on(fileInput, 'change', (e) => { if (e.target.files[0]) cb.onLoadGpxFile?.(e.target.files[0]); });
+        [
+            ['btn-browse', 'gpx-file-input'],
+            ['btn-browse-kml', 'kml-file-input']
+        ].forEach(([btnId, inputId]) => {
+            const input = $(inputId);
+            on(btnId, 'click', (e) => { e.stopPropagation(); input?.click(); });
+            on(input, 'change', (e) => {
+                const file = e.target.files?.[0];
+                if (file) cb.onLoadGpxFile?.(file);
+                e.target.value = '';
+            });
+        });
     }
 
     // --- UI Rendering / State Update Methods ---
