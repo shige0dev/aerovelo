@@ -6,6 +6,12 @@
 
 export const COURSE_ALT_OFFSET_M = 2.0;
 
+// 軽負荷スライディングウィンドウ設定: 後方 500m 〜 前方 2.5km を描画し、前方残りが 2.0km 未満で約 500m ごとに再構築
+const WINDOW_BACK_M = 500;
+const WINDOW_AHEAD_M = 2500;
+const MIN_AHEAD_M = 2000;
+const MIN_BACK_M = 150;
+
 function createMarkerDataUrl(colorHex, size = 48, label = '') {
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -48,6 +54,10 @@ export class RouteRenderer {
         this.viewer = viewer;
         this.routeEntities = [];
         this.routePrimitives = [];
+        this.renderedCourse = null;
+        this.renderedStartDist = 0;
+        this.renderedEndDist = 0;
+        this.isFullCourseRendered = false;
         this.markerVisible = { fwd: false, bwd: false };
         this.billboards = null;
         this.riderBillboard = null;
@@ -187,9 +197,28 @@ export class RouteRenderer {
     }
 
     /**
-     * course.interpolatedPoints の確定 ellipAlt + 2.0m を使って 3D ネオンリボンを描画
+     * 現在距離が描画済みウィンドウの前方 2.0km / 後方 150m バッファを出た場合のみ再構築（通常走行中は負荷ゼロ）
      */
-    renderCourse(course) {
+    ensureWindowForDistance(course, dist) {
+        if (!course) return;
+        if (this.renderedCourse !== course) {
+            this.renderCourse(course, dist);
+            return;
+        }
+        if (this.isFullCourseRendered) return;
+
+        const total = course.totalDistance || 0;
+        const needBackward = dist < this.renderedStartDist + MIN_BACK_M && this.renderedStartDist > 0;
+        const needForward = dist > this.renderedEndDist - MIN_AHEAD_M && this.renderedEndDist < total;
+        if (needBackward || needForward) {
+            this.renderCourse(course, dist);
+        }
+    }
+
+    /**
+     * course.interpolatedPoints の確定 ellipAlt + 2.0m を使って現在地周辺の 3D ネオンリボンを描画
+     */
+    renderCourse(course, centerDist = 0) {
         const Cesium = window.Cesium;
         if (!Cesium || !this.viewer || this.viewer.isDestroyed() || !course) return;
 
@@ -206,15 +235,39 @@ export class RouteRenderer {
         const pts = course.interpolatedPoints || [];
         if (pts.length < 2) return;
 
+        const total = course.totalDistance || pts[pts.length - 1].dist || 0;
+        const isFull = total <= (WINDOW_BACK_M + WINDOW_AHEAD_M);
+        const startDist = isFull ? 0 : Math.max(0, centerDist - WINDOW_BACK_M);
+        const endDist = isFull ? total : Math.min(total, centerDist + WINDOW_AHEAD_M);
+
+        this.renderedCourse = course;
+        this.renderedStartDist = startDist;
+        this.renderedEndDist = endDist;
+        this.isFullCourseRendered = isFull;
+
+        // ウィンドウ範囲を抽出（前後の境界点を1点ずつ含めて途切れを防止）
+        let slicePts = pts;
+        if (!isFull) {
+            let i0 = 0;
+            let i1 = pts.length - 1;
+            for (let i = 0; i < pts.length; i++) {
+                if (pts[i].dist <= startDist) i0 = i;
+                if (pts[i].dist >= endDist) { i1 = i; break; }
+            }
+            if (i1 <= i0) i1 = Math.min(pts.length - 1, i0 + 1);
+            slicePts = pts.slice(i0, i1 + 1);
+        }
+        if (slicePts.length < 2) return;
+
         // 約 5m 未満の冗長点を間引き（始点・終点は必ず保持）
         const flatAura = [];
         const flatBody = [];
         const flatGlow = [];
         let prevLon = null;
         let prevLat = null;
-        for (let i = 0; i < pts.length; i++) {
-            const p = pts[i];
-            const isEdge = i === 0 || i === pts.length - 1;
+        for (let i = 0; i < slicePts.length; i++) {
+            const p = slicePts[i];
+            const isEdge = i === 0 || i === slicePts.length - 1;
             if (!isEdge && prevLon !== null && Math.abs(p.lon - prevLon) < 4.5e-5 && Math.abs(p.lat - prevLat) < 4.5e-5) {
                 continue;
             }

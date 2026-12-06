@@ -52,7 +52,7 @@ export class MapViewController {
     async setGoogleApiKey(apiKey) {
         const ok = await this.engine.setGoogleApiKey(apiKey);
         if (ok && this.currentCourse) {
-            this.renderer.renderCourse(this.currentCourse);
+            this.renderer.renderCourse(this.currentCourse, this.lastState?.distance ?? 0);
             if (this.lastState) {
                 this.renderer.syncMarkers(this.lastState);
                 this.camera.applyTarget(this.lastState, true, false, true);
@@ -63,7 +63,8 @@ export class MapViewController {
     setCourse(course, initialState) {
         this.currentCourse = course;
         this.camera.resetBearing();
-        this.renderer.renderCourse(course);
+        const dist = initialState?.distance ?? this.lastState?.distance ?? 0;
+        this.renderer.renderCourse(course, dist);
 
         if (initialState) {
             this.updateRiderAndCamera(initialState, true, false, true);
@@ -73,7 +74,7 @@ export class MapViewController {
 
     refreshCourseDisplay() {
         if (this.currentCourse) {
-            this.renderer.renderCourse(this.currentCourse);
+            this.renderer.renderCourse(this.currentCourse, this.lastState?.distance ?? 0);
         }
     }
 
@@ -96,7 +97,7 @@ export class MapViewController {
         if (token !== this.syncToken || this.currentCourse !== course || !result) return;
 
         course.applyTileElevations(result);
-        this.renderer.renderCourse(course);
+        this.renderer.renderCourse(course, this.lastState?.distance ?? 0);
         this.onElevationUpdated?.(course);
     }
 
@@ -107,6 +108,9 @@ export class MapViewController {
 
     updateRiderAndCamera(state, instant = false, isMoving = false, forceCamera = false) {
         this.lastState = state;
+        if (this.currentCourse && typeof state?.distance === 'number') {
+            this.renderer.ensureWindowForDistance(this.currentCourse, state.distance);
+        }
         this.renderer.syncMarkers(state);
         this.camera.applyTarget(state, instant, isMoving, forceCamera);
     }
