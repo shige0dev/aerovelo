@@ -127,7 +127,7 @@ export class CesiumEngine {
                 foveatedConeSize: 0.25,
                 foveatedTimeDelay: 0.2,
                 cullRequestsWhileMoving: false,
-                loadSiblings: false,
+                loadSiblings: true,
                 cacheBytes: 1024 * 1024 * 1024
             });
 
