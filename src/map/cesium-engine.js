@@ -72,6 +72,9 @@ export class CesiumEngine {
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
         }
+        // globe.show = false 環境で FREE モード操作時に adjustHeightForTerrain が undefined.height で落ちるのを防ぐ
+        scene.screenSpaceCameraController.enableCollisionDetection = false;
+        scene.screenSpaceCameraController.minimumZoomDistance = 10.0;
         scene.screenSpaceCameraController.enableInputs = false;
     }
 

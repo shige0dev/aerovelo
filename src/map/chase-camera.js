@@ -42,7 +42,7 @@ export class ChaseCameraController {
         const { camera } = this.viewer;
         camera.percentageChanged = 0.01;
         camera.changed.addEventListener(() => {
-            if (this.cam.mode === 'free') {
+            if (this.cam.mode === 'free' && Number.isFinite(camera.heading)) {
                 const deg = (Cesium.Math.toDegrees(camera.heading) + 360) % 360;
                 this.onCameraChange?.({ bearing: deg });
             }
@@ -56,7 +56,9 @@ export class ChaseCameraController {
             if (isFree) {
                 this.viewer.camera.lookAtTransform(window.Cesium.Matrix4.IDENTITY);
             }
-            this.viewer.scene.screenSpaceCameraController.enableInputs = isFree;
+            const ctrl = this.viewer.scene.screenSpaceCameraController;
+            ctrl.enableCollisionDetection = false;
+            ctrl.enableInputs = isFree;
         }
         if (mode !== 'free' && currentState) {
             this.cam.bearing = null;
