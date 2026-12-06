@@ -40,7 +40,7 @@ export class CesiumEngine {
             vrButton: false,
             creditContainer: document.getElementById('cesium-credits') || undefined,
             useBrowserRecommendedResolution: false,
-            msaaSamples: 4,
+            msaaSamples: 1,
             contextOptions: {
                 webgl: {
                     powerPreference: 'high-performance'
@@ -62,6 +62,7 @@ export class CesiumEngine {
         scene.fog.enabled = true;
         scene.fog.density = 0.00008;
         scene.highDynamicRange = false;
+        scene.logarithmicDepthBuffer = false;
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
         }
