@@ -9,6 +9,7 @@ import { UIController } from './ui-controller.js';
 class App {
     constructor() {
         this.course = new GeoCourseManager(DEFAULT_LAKE_ROUTE, '読み込み中...');
+        this.courseFetchCtrl = null;
         this.currentProgress = 0.0;
         this.isPlaying = false;
         this.speedKmh = 25;
@@ -186,23 +187,30 @@ class App {
     }
 
     async loadDefaultGPX(url) {
+        this.courseFetchCtrl?.abort();
+        const ctrl = new AbortController();
+        this.courseFetchCtrl = ctrl;
         try {
-            const res = await fetch(url);
+            const res = await fetch(url, { signal: ctrl.signal });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             this.parseAndApplyGPX(await res.text(), url.split('/').pop());
         } catch (err) {
+            if (err.name === 'AbortError') return;
             console.warn(`デフォルトGPX取得エラー (${url}):`, err);
+        } finally {
+            if (this.courseFetchCtrl === ctrl) this.courseFetchCtrl = null;
         }
     }
 
     loadGPXFile(file) {
+        this.courseFetchCtrl?.abort();
         const reader = new FileReader();
         reader.onload = (e) => {
             try {
                 this.parseAndApplyGPX(e.target.result, file.name);
             } catch (err) {
                 console.error(err);
-                alert(`GPX読み込みエラー: ${err.message}`);
+                alert(`コース読み込みエラー: ${err.message}`);
             }
         };
         reader.readAsText(file);

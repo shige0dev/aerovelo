@@ -109,32 +109,69 @@ export function linearizeStructures(points, alts, structureRanges = [], totalDis
 }
 
 /**
- * Google Photorealistic 3D Tiles からコース全体の地盤高度（楕円体高）を算出する単一パイプライン
- * @returns {Promise<Float64Array|null>} points と同じ長さの確定地盤楕円体高配列（未取得時は null）
+ * 往路・復路で同じ道路（平面距離 20m 以内・コース距離 100m 以上離れた点）を通過する箇所の高度を
+ * より低い路面側へ統一し、往復コースでの高さズレを解消する (O(N) 空間グリッド)
  */
-export async function computeTileElevations({ viewer, points, structureRanges = [], totalDistance = 0, excludeEntities = [] }) {
+function alignRoundTripHeights(points, keyIndices, keyAlts, radiusM = 20) {
+    const m = keyIndices.length;
+    if (m < 4) return keyAlts;
+
+    const lat0 = points[keyIndices[0]].lat;
+    const kx = Math.cos((lat0 * Math.PI) / 180) * 111320;
+    const ky = 110540;
+    const cellSize = radiusM;
+    const grid = new Map();
+
+    const coords = new Array(m);
+    for (let k = 0; k < m; k++) {
+        const p = points[keyIndices[k]];
+        const x = p.lon * kx;
+        const y = p.lat * ky;
+        const cx = Math.floor(x / cellSize);
+        const cy = Math.floor(y / cellSize);
+        coords[k] = { x, y, cx, cy, dist: p.dist || 0 };
+        const key = `${cx},${cy}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(k);
+    }
+
+    const rSq = radiusM * radiusM;
+    const aligned = Float64Array.from(keyAlts);
+    for (let k = 0; k < m; k++) {
+        const a = coords[k];
+        let minAlt = keyAlts[k];
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                const bucket = grid.get(`${a.cx + dx},${a.cy + dy}`);
+                if (!bucket) continue;
+                for (const otherIdx of bucket) {
+                    const b = coords[otherIdx];
+                    if (Math.abs(a.dist - b.dist) < 100) continue;
+                    const distSq = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+                    if (distSq <= rSq && keyAlts[otherIdx] < minAlt) {
+                        minAlt = keyAlts[otherIdx];
+                    }
+                }
+            }
+        }
+        aligned[k] = minAlt;
+    }
+    return aligned;
+}
+
+async function sampleBatchHeights(viewer, cartos, excludeEntities) {
     const Cesium = window.Cesium;
-    if (!Cesium || !viewer || viewer.isDestroyed() || !points || points.length < 2) return null;
+    const out = new Array(cartos.length).fill(null);
+    if (!Cesium || !viewer || viewer.isDestroyed() || !cartos.length) return out;
 
-    const n = points.length;
-    // 約 35m 刻み（最大 120 点）でサンプリングし、表示用タイルの帯域を圧迫せず高速に実測
-    const step = Math.max(1, Math.ceil(n / 120));
-    const keyIndices = [];
-    for (let i = 0; i < n; i += step) keyIndices.push(i);
-    if (keyIndices[keyIndices.length - 1] !== n - 1) keyIndices.push(n - 1);
-
-    const cartos = keyIndices.map((idx) => Cesium.Cartographic.fromDegrees(points[idx].lon, points[idx].lat));
-    let sampledHeights = new Array(keyIndices.length).fill(null);
-
-    // 1. 最詳細タイルからの非同期サンプリングを試行（失敗時は同期 sampleHeight へフォールバック）
     try {
         if (typeof viewer.scene.sampleHeightMostDetailed === 'function') {
             const updated = await viewer.scene.sampleHeightMostDetailed(cartos, excludeEntities);
-            if (!viewer || viewer.isDestroyed()) return null;
+            if (!viewer || viewer.isDestroyed()) return out;
             for (let k = 0; k < updated.length; k++) {
                 const h = updated[k]?.height;
                 if (typeof h === 'number' && !isNaN(h) && h > -500 && h < 9000) {
-                    sampledHeights[k] = h;
+                    out[k] = h;
                 }
             }
         }
@@ -142,25 +179,26 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
         console.warn('sampleHeightMostDetailed fallback:', err);
     }
 
-    // 未取得点があれば同期 sampleHeight で補完
-    for (let k = 0; k < keyIndices.length; k++) {
-        if (sampledHeights[k] !== null) continue;
+    for (let k = 0; k < cartos.length; k++) {
+        if (out[k] !== null) continue;
         try {
             const h = viewer.scene.sampleHeight(cartos[k], excludeEntities);
             if (typeof h === 'number' && !isNaN(h) && h > -500 && h < 9000) {
-                sampledHeights[k] = h;
+                out[k] = h;
             }
         } catch {}
     }
+    return out;
+}
 
-    // 有効サンプルが 2 点未満ならまだ 3D タイル未ロード
+function finalizeElevationProfile(points, keyIndices, sampledHeights, structureRanges, totalDistance) {
+    const n = points.length;
     const validKeyIdx = [];
     for (let k = 0; k < sampledHeights.length; k++) {
         if (sampledHeights[k] !== null) validKeyIdx.push(k);
     }
     if (validKeyIdx.length < 2) return null;
 
-    // 欠損キーポイントを前後の有効サンプルから線形補間
     const keyDists = keyIndices.map((idx) => points[idx].dist || 0);
     const keyAlts = new Float64Array(keyIndices.length);
     for (let k = 0; k < keyIndices.length; k++) {
@@ -183,10 +221,10 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
         }
     }
 
-    // 2. ビル屋上・街路樹のスパイクを除去
-    const cleanedKeyAlts = suppressSurfaceSpikes(keyDists, keyAlts, 40, 2.5);
+    // スパイク除去 → 往復同地点の高度統一 → 全点展開 → 100m平均 → 橋前後30m直線化
+    const despiked = suppressSurfaceSpikes(keyDists, keyAlts, 40, 2.5);
+    const aligned = alignRoundTripHeights(points, keyIndices, despiked, 20);
 
-    // 3. 全コース点列へ線形展開
     const rawAlts = new Float64Array(n);
     let seg = 0;
     for (let i = 0; i < n; i++) {
@@ -194,16 +232,12 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
         const i0 = keyIndices[seg];
         const i1 = keyIndices[seg + 1];
         const t = i1 > i0 ? clamp((i - i0) / (i1 - i0), 0, 1) : 0;
-        rawAlts[i] = cleanedKeyAlts[seg] + (cleanedKeyAlts[seg + 1] - cleanedKeyAlts[seg]) * t;
+        rawAlts[i] = aligned[seg] + (aligned[seg + 1] - aligned[seg]) * t;
     }
 
-    // 4. 全幅 100m（前後 50m）移動平均で局所凹凸を平滑化
     const smoothAlts = smoothMovingAverage(points, rawAlts, 50);
-
-    // 5. ブリッジ・トンネル認識区間の前後 30m を直線で結ぶ
     linearizeStructures(points, smoothAlts, structureRanges, totalDistance, 30);
 
-    // 6. 入力 GPX 原本高度 (gpxAlt) と 3D Tiles 路面高度の定数オフセット (ジオイド高 + 気圧ズレ) を中央値で算出
     const diffs = [];
     for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 200))) {
         const gpx = points[i].gpxAlt ?? points[i].alt ?? 0;
@@ -213,4 +247,84 @@ export async function computeTileElevations({ viewer, points, structureRanges = 
     const tileOffset = diffs.length ? diffs[Math.floor(diffs.length * 0.5)] : JAPAN_GEOID_OFFSET;
 
     return { tileEllipAlts: smoothAlts, tileOffset };
+}
+
+/**
+ * Google Photorealistic 3D Tiles からコース全体の地盤高度を 2 段階バッチで算出
+ * 1. 現在地周辺 (±3km) を約 45m 間隔で最優先取得して即座に onUpdate 通知
+ * 2. 残りの長距離区間はバックグラウンドで 100 点ずつ分割取得して全体を更新
+ */
+export async function computeTileElevations({
+    viewer,
+    points,
+    structureRanges = [],
+    totalDistance = 0,
+    centerDist = 0,
+    excludeEntities = [],
+    shouldCancel = () => false,
+    onUpdate = null
+}) {
+    const Cesium = window.Cesium;
+    if (!Cesium || !viewer || viewer.isDestroyed() || !points || points.length < 2) return null;
+
+    const n = points.length;
+    const total = totalDistance || points[n - 1].dist || 1;
+    // 約 45m 間隔（最大 700 点）でキーポイントを作成
+    const targetCount = clamp(Math.ceil(total / 45), 60, 700);
+    const step = Math.max(1, Math.floor(n / targetCount));
+    const keyIndices = [];
+    for (let i = 0; i < n; i += step) keyIndices.push(i);
+    if (keyIndices[keyIndices.length - 1] !== n - 1) keyIndices.push(n - 1);
+
+    const sampledHeights = new Array(keyIndices.length).fill(null);
+
+    // Stage 1: 現在地周辺 (±3km) を優先抽出
+    const priorityBatch = [];
+    const restBatch = [];
+    for (let k = 0; k < keyIndices.length; k++) {
+        const d = points[keyIndices[k]].dist || 0;
+        if (Math.abs(d - centerDist) <= 3000 || keyIndices.length <= 140) {
+            priorityBatch.push(k);
+        } else {
+            restBatch.push(k);
+        }
+    }
+
+    const fetchAndApplyBatch = async (batchIndices) => {
+        if (!batchIndices.length || shouldCancel()) return false;
+        const cartos = batchIndices.map((k) => {
+            const p = points[keyIndices[k]];
+            return Cesium.Cartographic.fromDegrees(p.lon, p.lat);
+        });
+        const heights = await sampleBatchHeights(viewer, cartos, excludeEntities);
+        if (shouldCancel()) return false;
+        for (let i = 0; i < batchIndices.length; i++) {
+            if (heights[i] !== null) sampledHeights[batchIndices[i]] = heights[i];
+        }
+        return true;
+    };
+
+    if (!(await fetchAndApplyBatch(priorityBatch))) return null;
+    let latestResult = finalizeElevationProfile(points, keyIndices, sampledHeights, structureRanges, totalDistance);
+    if (latestResult) onUpdate?.(latestResult);
+
+    // Stage 2: 残りの長距離区間を 100 点ずつバックグラウンド分割取得
+    if (restBatch.length > 0 && !shouldCancel()) {
+        const CHUNK_SIZE = 100;
+        for (let offset = 0; offset < restBatch.length; offset += CHUNK_SIZE) {
+            await new Promise((r) => setTimeout(r, 120));
+            if (shouldCancel()) return latestResult;
+            const chunk = restBatch.slice(offset, offset + CHUNK_SIZE);
+            await fetchAndApplyBatch(chunk);
+        }
+        if (!shouldCancel()) {
+            const fullResult = finalizeElevationProfile(points, keyIndices, sampledHeights, structureRanges, totalDistance);
+            if (fullResult) {
+                latestResult = fullResult;
+                onUpdate?.(fullResult);
+            }
+        }
+    }
+
+    return latestResult;
 }

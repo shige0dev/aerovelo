@@ -129,27 +129,51 @@ async function fetchFromOverpassBbox(bbox) {
 }
 
 /**
+ * コース全体の外接 bbox を 1 つ生成（Overpass の橋・トンネル限定クエリは数 KB と超軽量なため 1 回で取得可能）
+ */
+function buildRouteOverallBbox(samples) {
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    for (const s of samples) {
+        if (s.lon < minLon) minLon = s.lon;
+        if (s.lon > maxLon) maxLon = s.lon;
+        if (s.lat < minLat) minLat = s.lat;
+        if (s.lat > maxLat) maxLat = s.lat;
+    }
+    return {
+        minLon: minLon - BBOX_PAD_DEG,
+        minLat: minLat - BBOX_PAD_DEG,
+        maxLon: maxLon + BBOX_PAD_DEG,
+        maxLat: maxLat + BBOX_PAD_DEG
+    };
+}
+
+/**
  * コース上のサンプル点列から OpenStreetMap の橋・トンネル区間を取得する
+ * 1. 超軽量な Overpass API (bridge/tunnel タグ限定) をコース全体 1 回で最優先取得
+ * 2. 失敗時のみ分割 bbox で OSM 公式 API v0.6 へフォールバック
  * @param {Array<{dist:number, lon:number, lat:number}>} samples
  * @returns {Promise<{ranges: Array<{type:'bridge'|'tunnel', d0:number, d1:number, name?:string}>, source: string}|null>}
  */
 export async function fetchOsmStructures(samples) {
     if (!samples || samples.length < 2) return { ranges: [], source: 'none' };
 
-    const bboxes = buildRouteBboxes(samples);
     const wayMap = new Map();
-    let anySuccess = false;
-    let usedSource = 'OSM API v0.6';
+    const overallBbox = buildRouteOverallBbox(samples);
+    const overpassWays = await fetchFromOverpassBbox(overallBbox);
 
-    // 並列で OSM 公式 API v0.6 から各タイルのデータを取得
+    if (overpassWays !== null) {
+        for (const w of overpassWays) wayMap.set(w.id, w);
+        return {
+            ranges: matchStructures(samples, [...wayMap.values()]),
+            source: 'Overpass API'
+        };
+    }
+
+    // Overpass 失敗時のみ、分割 bbox で OSM 公式 API v0.6 へフォールバック
+    const bboxes = buildRouteBboxes(samples);
     const tileResults = await Promise.all(bboxes.map((b) => fetchFromOsmApiV06(b)));
-
-    for (let i = 0; i < tileResults.length; i++) {
-        let ways = tileResults[i];
-        if (ways === null) {
-            ways = await fetchFromOverpassBbox(bboxes[i]);
-            if (ways !== null) usedSource = 'Overpass API';
-        }
+    let anySuccess = false;
+    for (const ways of tileResults) {
         if (ways !== null) {
             anySuccess = true;
             for (const w of ways) wayMap.set(w.id, w);
@@ -157,9 +181,10 @@ export async function fetchOsmStructures(samples) {
     }
 
     if (!anySuccess) return null;
-
-    const ranges = matchStructures(samples, [...wayMap.values()]);
-    return { ranges, source: usedSource };
+    return {
+        ranges: matchStructures(samples, [...wayMap.values()]),
+        source: 'OSM API v0.6'
+    };
 }
 
 /**

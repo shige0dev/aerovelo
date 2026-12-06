@@ -79,26 +79,30 @@ export class MapViewController {
     }
 
     /**
-     * Google 3D Tiles からコース全体の地盤高度と定数オフセットを計測し、別枠で保存・反映
+     * Google 3D Tiles からコース全体の地盤高度と定数オフセットを 2 段階バッチで計測し反映
      */
     async syncCourseElevations() {
         const course = this.currentCourse;
         if (!course || !this.engine.isReady) return;
 
         const token = ++this.syncToken;
-        const result = await computeTileElevations({
+        const shouldCancel = () => token !== this.syncToken || this.currentCourse !== course;
+
+        await computeTileElevations({
             viewer: this.engine.viewer,
             points: course.interpolatedPoints,
             structureRanges: course.structureRanges,
             totalDistance: course.totalDistance,
-            excludeEntities: this.renderer.getAllEntities()
+            centerDist: this.lastState?.distance ?? 0,
+            excludeEntities: this.renderer.getAllEntities(),
+            shouldCancel,
+            onUpdate: (result) => {
+                if (shouldCancel() || !result) return;
+                course.applyTileElevations(result);
+                this.renderer.renderCourse(course, this.lastState?.distance ?? 0);
+                this.onElevationUpdated?.(course);
+            }
         });
-
-        if (token !== this.syncToken || this.currentCourse !== course || !result) return;
-
-        course.applyTileElevations(result);
-        this.renderer.renderCourse(course, this.lastState?.distance ?? 0);
-        this.onElevationUpdated?.(course);
     }
 
     setMarkerVisibility(visibility) {
