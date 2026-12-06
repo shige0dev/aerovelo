@@ -118,7 +118,6 @@ export class CesiumEngine {
                 foveatedScreenSpaceError: true,
                 foveatedConeSize: 0.25,
                 foveatedTimeDelay: 0.0,
-                progressiveResolutionHeightFraction: 0.5,
                 cullRequestsWhileMoving: false,
                 loadSiblings: false
             });

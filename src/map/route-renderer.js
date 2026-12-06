@@ -47,6 +47,7 @@ export class RouteRenderer {
     constructor(viewer, initialState) {
         this.viewer = viewer;
         this.routeEntities = [];
+        this.routePrimitives = [];
         this.markerVisible = { fwd: false, bwd: false };
         this.billboards = null;
         this.riderBillboard = null;
@@ -98,7 +99,101 @@ export class RouteRenderer {
     }
 
     getAllEntities() {
-        return [this.billboards, ...this.routeEntities].filter(Boolean);
+        return [this.billboards, ...this.routeEntities, ...this.routePrimitives].filter(Boolean);
+    }
+
+    /**
+     * ねじれ・法線反転による黒い歪みメッシュが一切起きない平坦 3D リボン (flat: true・両面描画) を生成
+     */
+    createFlatRibbonPrimitive(centers, widthMeters, color) {
+        const Cesium = window.Cesium;
+        const n = centers.length;
+        if (n < 2) return null;
+
+        const halfW = widthMeters * 0.5;
+        const positions = new Float64Array(n * 2 * 3);
+        const indices = n * 2 > 65535 ? new Uint32Array((n - 1) * 6) : new Uint16Array((n - 1) * 6);
+
+        const up = new Cesium.Cartesian3();
+        const fwd = new Cesium.Cartesian3();
+        const right = new Cesium.Cartesian3();
+        const leftPt = new Cesium.Cartesian3();
+        const rightPt = new Cesium.Cartesian3();
+
+        for (let i = 0; i < n; i++) {
+            const c = centers[i];
+            Cesium.Cartesian3.normalize(c, up);
+
+            const prev = centers[Math.max(0, i - 1)];
+            const next = centers[Math.min(n - 1, i + 1)];
+            Cesium.Cartesian3.subtract(next, prev, fwd);
+            if (Cesium.Cartesian3.magnitudeSquared(fwd) < 1e-6) {
+                Cesium.Cartesian3.clone(Cesium.Cartesian3.UNIT_X, fwd);
+            } else {
+                Cesium.Cartesian3.normalize(fwd, fwd);
+            }
+
+            Cesium.Cartesian3.cross(fwd, up, right);
+            if (Cesium.Cartesian3.magnitudeSquared(right) < 1e-6) {
+                Cesium.Cartesian3.clone(Cesium.Cartesian3.UNIT_Y, right);
+            } else {
+                Cesium.Cartesian3.normalize(right, right);
+            }
+
+            Cesium.Cartesian3.multiplyByScalar(right, halfW, rightPt);
+            Cesium.Cartesian3.subtract(c, rightPt, leftPt);
+            Cesium.Cartesian3.add(c, rightPt, rightPt);
+
+            const base = i * 6;
+            positions[base]     = leftPt.x;
+            positions[base + 1] = leftPt.y;
+            positions[base + 2] = leftPt.z;
+            positions[base + 3] = rightPt.x;
+            positions[base + 4] = rightPt.y;
+            positions[base + 5] = rightPt.z;
+        }
+
+        for (let i = 0; i < n - 1; i++) {
+            const v = i * 2;
+            const idx = i * 6;
+            indices[idx]     = v;
+            indices[idx + 1] = v + 1;
+            indices[idx + 2] = v + 3;
+            indices[idx + 3] = v;
+            indices[idx + 4] = v + 3;
+            indices[idx + 5] = v + 2;
+        }
+
+        const geometry = new Cesium.Geometry({
+            attributes: {
+                position: new Cesium.GeometryAttribute({
+                    componentDatatype: Cesium.ComponentDatatype.DOUBLE,
+                    componentsPerAttribute: 3,
+                    values: positions
+                })
+            },
+            indices,
+            primitiveType: Cesium.PrimitiveType.TRIANGLES,
+            boundingSphere: Cesium.BoundingSphere.fromVertices(positions)
+        });
+
+        return new Cesium.Primitive({
+            geometryInstances: new Cesium.GeometryInstance({
+                geometry,
+                attributes: {
+                    color: Cesium.ColorGeometryInstanceAttribute.fromColor(color)
+                }
+            }),
+            appearance: new Cesium.PerInstanceColorAppearance({
+                flat: true,
+                translucent: true,
+                closed: false,
+                renderState: {
+                    cull: { enabled: false }
+                }
+            }),
+            asynchronous: false
+        });
     }
 
     /**
@@ -113,72 +208,70 @@ export class RouteRenderer {
         }
         this.routeEntities = [];
 
+        for (const prim of this.routePrimitives) {
+            this.viewer.scene.primitives.remove(prim);
+        }
+        this.routePrimitives = [];
+
         const pts = course.interpolatedPoints || [];
         if (pts.length < 2) return;
 
-        // 約 4m 未満の冗長点を間引き（始点・終点は必ず保持）
-        const flatRibbon = [];
+        // 約 5m 未満の冗長点を間引き（始点・終点は必ず保持）
+        const flatAura = [];
+        const flatBody = [];
         const flatGlow = [];
         let prevLon = null;
         let prevLat = null;
         for (let i = 0; i < pts.length; i++) {
             const p = pts[i];
             const isEdge = i === 0 || i === pts.length - 1;
-            if (!isEdge && prevLon !== null && Math.abs(p.lon - prevLon) < 3.5e-5 && Math.abs(p.lat - prevLat) < 3.5e-5) {
+            if (!isEdge && prevLon !== null && Math.abs(p.lon - prevLon) < 4.5e-5 && Math.abs(p.lat - prevLat) < 4.5e-5) {
                 continue;
             }
             const courseAlt = p.ellipAlt + COURSE_ALT_OFFSET_M;
-            flatRibbon.push(p.lon, p.lat, courseAlt);
-            flatGlow.push(p.lon, p.lat, courseAlt + 0.12);
+            flatAura.push(p.lon, p.lat, courseAlt);
+            flatBody.push(p.lon, p.lat, courseAlt + 0.06);
+            flatGlow.push(p.lon, p.lat, courseAlt + 0.14);
             prevLon = p.lon;
             prevLat = p.lat;
         }
 
-        if (flatRibbon.length < 6) return;
+        if (flatAura.length < 6) return;
 
-        const ribbonPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatRibbon);
+        const auraPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatAura);
+        const bodyPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatBody);
         const glowPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatGlow);
 
-        // 1. 実寸 3.4m 幅の 3D ネオンオーラ外帯（遠近法で手前が太く、奥へ自然に細くなる）
-        const auraShape = [
-            new Cesium.Cartesian2(-1.7, -0.04),
-            new Cesium.Cartesian2(1.7, -0.04),
-            new Cesium.Cartesian2(1.7, 0.04),
-            new Cesium.Cartesian2(-1.7, 0.04)
-        ];
-        this.routeEntities.push(this.viewer.entities.add({
-            polylineVolume: {
-                positions: ribbonPositions,
-                shape: auraShape,
-                cornerType: Cesium.CornerType.ROUNDED,
-                material: Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.32)
-            }
-        }));
+        // 1. 実寸 3.4m 幅の平坦 3D ネオンオーラ外帯（自己発光・法線反転ゼロ）
+        const auraPrim = this.createFlatRibbonPrimitive(
+            auraPositions,
+            3.4,
+            Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.32)
+        );
+        if (auraPrim) {
+            this.viewer.scene.primitives.add(auraPrim);
+            this.routePrimitives.push(auraPrim);
+        }
 
-        // 2. 実寸 1.4m 幅の 3D ネオン本体帯（高彩度シアン）
-        const bodyShape = [
-            new Cesium.Cartesian2(-0.7, -0.04),
-            new Cesium.Cartesian2(0.7, -0.04),
-            new Cesium.Cartesian2(0.7, 0.07),
-            new Cesium.Cartesian2(-0.7, 0.07)
-        ];
-        this.routeEntities.push(this.viewer.entities.add({
-            polylineVolume: {
-                positions: ribbonPositions,
-                shape: bodyShape,
-                cornerType: Cesium.CornerType.ROUNDED,
-                material: Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.82)
-            }
-        }));
+        // 2. 実寸 1.4m 幅の平坦 3D ネオン本体帯（自己発光・法線反転ゼロ）
+        const bodyPrim = this.createFlatRibbonPrimitive(
+            bodyPositions,
+            1.4,
+            Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.85)
+        );
+        if (bodyPrim) {
+            this.viewer.scene.primitives.add(bodyPrim);
+            this.routePrimitives.push(bodyPrim);
+        }
 
-        // 3. 自己発光ネオングロー芯線（太陽光でくすまず鮮烈に発光、建物裏は自然遮蔽）
+        // 3. 自己発光ネオングロー芯線（建物裏は自然遮蔽）
         this.routeEntities.push(this.viewer.entities.add({
             polyline: {
                 positions: glowPositions,
-                width: 10,
+                width: 9,
                 clampToGround: false,
                 material: new Cesium.PolylineGlowMaterialProperty({
-                    glowPower: 0.38,
+                    glowPower: 0.35,
                     taperPower: 1.0,
                     color: Cesium.Color.fromCssColorString('#00f0ff')
                 })
