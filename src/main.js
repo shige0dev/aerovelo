@@ -89,7 +89,6 @@ class App {
                 this.updateState(this.currentProgress);
             }
         });
-        this.mapView.setCourse(this.course, startState);
 
         // 3. イベント配線 & メインループ開始
         this.setupBleEvents();
@@ -170,14 +169,18 @@ class App {
         this.mapView.setCourse(this.course, this.currentState());
         this.updateState(0.0);
 
-        // OSM 橋・トンネル認識を実行し、完了後に Tile API 高度と再同期
+        // OSM 橋・トンネル認識を実行し、完了後に未同期時のみ Tile API 同期、同期済みなら即再描画のみ
         activeCourse.loadOsmStructures().catch((err) => {
             console.warn('OSM structure lookup skipped:', err);
         }).then(() => {
             if (this.course !== activeCourse) return;
             this.ui.updateCourseMeta(this.course, this.currentProgress);
             this.chart.setCourse(this.course);
-            this.mapView.syncCourseElevations();
+            if (activeCourse.isTileSynced) {
+                this.mapView.refreshCourseDisplay();
+            } else {
+                this.mapView.syncCourseElevations();
+            }
             this.updateState(this.currentProgress);
         });
     }
@@ -292,7 +295,7 @@ class App {
 
         const isBleMoving = this.bleManager.isConnected && this.bleManager.mode !== 'cadence' && this.speedKmh > 0;
         const isMoving = !forceInstant && (this.isPlaying || isBleMoving);
-        this.mapView.updateRiderAndCamera(state, forceInstant ? 300 : 0, isMoving);
+        this.mapView.updateRiderAndCamera(state, forceInstant, isMoving);
     }
 
     stepFrame(timestamp) {

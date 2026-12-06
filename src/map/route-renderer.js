@@ -53,9 +53,10 @@ export class RouteRenderer {
         this.riderBillboard = null;
         this.fwdBillboard = null;
         this.bwdBillboard = null;
-        this._riderPos = new window.Cesium.Cartesian3();
-        this._fwdPos = new window.Cesium.Cartesian3();
-        this._bwdPos = new window.Cesium.Cartesian3();
+        const Cesium = window.Cesium;
+        this._riderPos = Cesium ? new Cesium.Cartesian3() : null;
+        this._fwdPos = Cesium ? new Cesium.Cartesian3() : null;
+        this._bwdPos = Cesium ? new Cesium.Cartesian3() : null;
         this.initMarkers(initialState);
     }
 
@@ -103,9 +104,9 @@ export class RouteRenderer {
     }
 
     /**
-     * ねじれ・法線反転による黒い歪みメッシュが一切起きない平坦 3D リボン (flat: true・両面描画) を生成
+     * ねじれ・法線反転による黒い歪みメッシュが一切起きない平坦 3D リボン GeometryInstance を生成
      */
-    createFlatRibbonPrimitive(centers, widthMeters, color) {
+    createFlatRibbonInstance(centers, widthMeters, color) {
         const Cesium = window.Cesium;
         const n = centers.length;
         if (n < 2) return null;
@@ -177,22 +178,11 @@ export class RouteRenderer {
             boundingSphere: Cesium.BoundingSphere.fromVertices(positions)
         });
 
-        return new Cesium.Primitive({
-            geometryInstances: new Cesium.GeometryInstance({
-                geometry,
-                attributes: {
-                    color: Cesium.ColorGeometryInstanceAttribute.fromColor(color)
-                }
-            }),
-            appearance: new Cesium.PerInstanceColorAppearance({
-                flat: true,
-                translucent: true,
-                closed: false,
-                renderState: {
-                    cull: { enabled: false }
-                }
-            }),
-            asynchronous: false
+        return new Cesium.GeometryInstance({
+            geometry,
+            attributes: {
+                color: Cesium.ColorGeometryInstanceAttribute.fromColor(color)
+            }
         });
     }
 
@@ -242,26 +232,27 @@ export class RouteRenderer {
         const bodyPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatBody);
         const glowPositions = Cesium.Cartesian3.fromDegreesArrayHeights(flatGlow);
 
-        // 1. 実寸 3.4m 幅の平坦 3D ネオンオーラ外帯（自己発光・法線反転ゼロ）
-        const auraPrim = this.createFlatRibbonPrimitive(
-            auraPositions,
-            3.4,
-            Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.32)
-        );
-        if (auraPrim) {
-            this.viewer.scene.primitives.add(auraPrim);
-            this.routePrimitives.push(auraPrim);
-        }
+        // 1. 実寸 3.4m 外帯 + 1.4m 本帯を 1 つの Primitive に統合してドローコールを削減
+        const instances = [
+            this.createFlatRibbonInstance(auraPositions, 3.4, Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.32)),
+            this.createFlatRibbonInstance(bodyPositions, 1.4, Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.85))
+        ].filter(Boolean);
 
-        // 2. 実寸 1.4m 幅の平坦 3D ネオン本体帯（自己発光・法線反転ゼロ）
-        const bodyPrim = this.createFlatRibbonPrimitive(
-            bodyPositions,
-            1.4,
-            Cesium.Color.fromCssColorString('#00e5ff').withAlpha(0.85)
-        );
-        if (bodyPrim) {
-            this.viewer.scene.primitives.add(bodyPrim);
-            this.routePrimitives.push(bodyPrim);
+        if (instances.length) {
+            const ribbonPrim = new Cesium.Primitive({
+                geometryInstances: instances,
+                appearance: new Cesium.PerInstanceColorAppearance({
+                    flat: true,
+                    translucent: true,
+                    closed: false,
+                    renderState: {
+                        cull: { enabled: false }
+                    }
+                }),
+                asynchronous: false
+            });
+            this.viewer.scene.primitives.add(ribbonPrim);
+            this.routePrimitives.push(ribbonPrim);
         }
 
         // 3. 自己発光ネオングロー芯線（建物裏は自然遮蔽）

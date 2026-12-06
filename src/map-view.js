@@ -29,7 +29,7 @@ export class MapViewController {
 
         this.renderer = new RouteRenderer(this.engine.viewer, initialState);
         this.camera = new ChaseCameraController(this.engine.viewer, containerId, onCameraChange);
-        this.camera.applyTarget(initialState, 0, false, true);
+        this.camera.applyTarget(initialState, true, false, true);
     }
 
     get cameraMode() {
@@ -55,9 +55,8 @@ export class MapViewController {
             this.renderer.renderCourse(this.currentCourse);
             if (this.lastState) {
                 this.renderer.syncMarkers(this.lastState);
-                this.camera.applyTarget(this.lastState, 0, false, true);
+                this.camera.applyTarget(this.lastState, true, false, true);
             }
-            this.syncCourseElevations();
         }
     }
 
@@ -67,9 +66,15 @@ export class MapViewController {
         this.renderer.renderCourse(course);
 
         if (initialState) {
-            this.updateRiderAndCamera(initialState, 0, false, true);
+            this.updateRiderAndCamera(initialState, true, false, true);
         }
         this.syncCourseElevations();
+    }
+
+    refreshCourseDisplay() {
+        if (this.currentCourse) {
+            this.renderer.renderCourse(this.currentCourse);
+        }
     }
 
     /**
@@ -100,10 +105,10 @@ export class MapViewController {
         if (this.lastState) this.renderer.syncMarkers(this.lastState);
     }
 
-    updateRiderAndCamera(state, duration = 0, isMoving = false, forceCamera = false) {
+    updateRiderAndCamera(state, instant = false, isMoving = false, forceCamera = false) {
         this.lastState = state;
         this.renderer.syncMarkers(state);
-        this.camera.applyTarget(state, duration, isMoving, forceCamera);
+        this.camera.applyTarget(state, instant, isMoving, forceCamera);
     }
 
     setCameraMode(mode, currentState) {
@@ -117,7 +122,7 @@ export class MapViewController {
     resize(currentState) {
         this.engine.resize();
         if (this.camera.mode !== 'free' && currentState) {
-            this.camera.applyTarget(currentState, 0);
+            this.camera.applyTarget(currentState, false);
         }
     }
 }

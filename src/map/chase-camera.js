@@ -60,7 +60,7 @@ export class ChaseCameraController {
         }
         if (mode !== 'free' && currentState) {
             this.cam.bearing = null;
-            this.applyTarget(currentState, 0, false, true);
+            this.applyTarget(currentState, true, false, true);
         }
     }
 
@@ -70,11 +70,11 @@ export class ChaseCameraController {
         if (typeof orbit === 'number') this.cam.orbit = orbit;
         if (typeof smooth === 'number') this.cam.smooth = clamp(Number(smooth) || 0, 0, 10);
         if (this.cam.mode !== 'free' && currentState) {
-            this.applyTarget(currentState, 0);
+            this.applyTarget(currentState, false);
         }
     }
 
-    applyTarget(state, duration = 0, isMoving = false, forceCamera = false) {
+    applyTarget(state, instant = false, isMoving = false, forceCamera = false) {
         const Cesium = window.Cesium;
         if (!Cesium || !this.viewer || this.viewer.isDestroyed() || !state) return;
         this.lastState = state;
@@ -82,7 +82,7 @@ export class ChaseCameraController {
 
         const targetBearing = (state.bearing - this.cam.orbit + 360) % 360;
 
-        if (this.cam.smooth === 0 || this.cam.bearing === null || duration > 0 || !isMoving) {
+        if (this.cam.smooth === 0 || this.cam.bearing === null || instant || !isMoving) {
             this.cam.bearing = targetBearing;
         } else {
             const diff = ((targetBearing - this.cam.bearing + 540) % 360) - 180;

@@ -97,8 +97,6 @@ export function linearizeStructures(points, alts, structureRanges = [], totalDis
 
         r.extD0 = extD0;
         r.extD1 = extD1;
-        r.alt0 = a0 - JAPAN_GEOID_OFFSET;
-        r.alt1 = a1 - JAPAN_GEOID_OFFSET;
 
         for (let i = 0; i < n; i++) {
             const d = points[i].dist || 0;

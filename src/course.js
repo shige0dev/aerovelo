@@ -177,6 +177,7 @@ export class GeoCourseManager {
         }
 
         this.interpolatedPoints = pts;
+        this.rawWaypoints = null;
         this.applyActiveElevationMode();
     }
 
