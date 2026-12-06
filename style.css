@@ -206,10 +206,12 @@ input[type="range"]::-webkit-slider-thumb {
 }
 #elevation-canvas { width: 100%; height: 76px; display: block; cursor: ew-resize; touch-action: none; }
 
-.canvas-autorun-group { position: absolute; top: 4px; left: 6px; z-index: 5; display: flex; align-items: center; gap: 4px; }
+.canvas-autorun-group { position: absolute; top: 5px; left: 6px; z-index: 5; display: flex; align-items: center; gap: 6px; }
 .canvas-autorun-btn {
-    font-size: var(--text-sm); font-family: var(--font-mono); color: rgba(255, 255, 255, 0.85);
-    background: rgba(0, 0, 0, 0.45); padding: 1px 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 28px; padding: 3px 12px;
+    font-size: 1.05rem; font-family: var(--font-mono); color: rgba(255, 255, 255, 0.88);
+    background: rgba(0, 0, 0, 0.45);
 }
 .canvas-autorun-btn:hover { background: rgba(0, 240, 255, 0.2); border-color: var(--accent); color: #fff; }
 .canvas-autorun-btn.running {
