@@ -62,7 +62,7 @@ export class CesiumEngine {
         scene.fog.enabled = true;
         scene.fog.density = 0.00008;
         scene.highDynamicRange = false;
-        scene.logarithmicDepthBuffer = false;
+        scene.logarithmicDepthBuffer = true;
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
         }
@@ -116,11 +116,13 @@ export class CesiumEngine {
                 dynamicScreenSpaceErrorHeightFalloff: 0.25,
                 skipLevelOfDetail: true,
                 preferLeaves: true,
+                cullWithChildrenBounds: true,
                 foveatedScreenSpaceError: true,
                 foveatedConeSize: 0.25,
-                foveatedTimeDelay: 0.0,
+                foveatedTimeDelay: 0.2,
                 cullRequestsWhileMoving: false,
-                loadSiblings: false
+                loadSiblings: false,
+                cacheBytes: 1024 * 1024 * 1024
             });
 
             if (this.apiKey !== key || !this.viewer || this.viewer.isDestroyed()) {
