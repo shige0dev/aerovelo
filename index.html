@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.3.0">
+    <link rel="stylesheet" href="style.css?v=3.3.1">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -27,7 +27,7 @@
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.3.0</span>
+            <span class="version-badge" id="app-version">v3.3.1</span>
             <span class="version-badge" id="fps-badge" title="実効フレームレート">--fps</span>
         </div>
         <div class="top-course-group">
@@ -87,7 +87,7 @@
         <div class="hud-item hud-scrubber" id="hud-row-load" title="上下スワイプ・ホイールで負荷変更可能">
             <div class="hud-label-group">
                 <span class="hud-label">Load</span>
-                <button type="button" id="btn-manual-mode" class="hud-manual-btn" title="手動固定負荷モード切替 (Auto/Manual)">Manual</button>
+                <button type="button" id="btn-manual-mode" class="hud-manual-btn active" title="負荷モード切替 (Manual / コース連動)">Manual</button>
             </div>
             <div class="hud-value-box">
                 <span id="hud-load-val" class="hud-val">0.00</span>
@@ -208,11 +208,6 @@
                     <button type="button" id="btn-browse-kml" class="action-item action-btn">FILE</button>
                     <a href="https://earth.google.com/web/" target="_blank" rel="noopener noreferrer" class="action-item action-link">WEB Editor</a>
                 </div>
-                <!-- トレーナー負荷の勾配ソース切替 (3Dコース表示は常に補正後を使用) -->
-                <div class="elev-mode-tabs" id="elev-mode-tabs" title="トレーナー負荷に使う勾配の算出元を切替 (3D表示は常に補正後)">
-                    <button type="button" class="ble-mode-tab active" data-elev-mode="tile" title="3D Tile 補正高度からトレーナー負荷を算出 (標準)">負荷: 3D補正</button>
-                    <button type="button" class="ble-mode-tab" data-elev-mode="gpx" title="入力GPXの標高・実測傾斜をそのままトレーナー負荷に使用 (サイコン向け)">負荷: 元GPX</button>
-                </div>
                 <!-- 認識したブリッジ・トンネル数の表示 -->
                 <div id="structure-summary-row" class="structure-summary-box">
                     <span id="structure-summary-text">🌉 Bridge: 0 / 🚇 Tunnel: 0</span>
@@ -253,15 +248,17 @@
                 </div>
             </div>
 
-            <!-- トレーナー選択時のみ表示: 負荷制御 -->
+            <!-- トレーナー選択時のみ表示: 負荷制御 (基本はManual) -->
             <div id="panel-trainer-load" class="settings-section">
                 <div class="settings-sec-title">🛠️ トレーナー負荷制御</div>
+                <div class="ble-mode-tabs" id="load-mode-tabs" title="トレーナー負荷モード (基本はManual)">
+                    <button type="button" class="ble-mode-tab active" data-load-mode="manual" title="手動固定負荷 (基本)">Manual</button>
+                    <button type="button" class="ble-mode-tab" data-load-mode="tile" title="3D Tile 再計算高度の勾配で自動負荷">3D補正</button>
+                    <button type="button" class="ble-mode-tab" data-load-mode="gpx" title="入力GPX原本の高度勾配をそのまま使用 (自走データ向け)">元GPX</button>
+                </div>
                 <div class="test-controls-box">
                     <div class="label-row">
-                        <div class="label-with-btn">
-                            <label for="test-slope-slider">負荷</label>
-                            <button type="button" id="btn-settings-manual" class="hud-manual-btn" title="マニュアル優先 (手動固定負荷モード切替)">Manual</button>
-                        </div>
+                        <label for="test-slope-slider">手動負荷</label>
                         <span id="test-slope-val" class="sub-val">0.0 %</span>
                     </div>
                     <input type="range" id="test-slope-slider" min="0" max="7" step="0.2" value="0">
@@ -298,6 +295,6 @@
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.3.0"></script>
+    <script type="module" src="src/main.js?v=3.3.1"></script>
 </body>
 </html>

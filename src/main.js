@@ -17,15 +17,15 @@ class App {
         this.fpsLastCheck = 0;
         this.fpsEl = document.getElementById('fps-badge');
 
-        // 負荷制御ステート ('auto': コース連動, 'manual': 手動固定, 'lfo': 連続スキャン)
-        this.loadMode = 'auto';
+        // 負荷制御ステート ('manual': 手動固定 [基本], 'tile': 3D補正勾配, 'gpx': 元GPX勾配, 'lfo': 連続スキャン)
+        this.loadMode = 'manual';
+        this.lastAutoLoadMode = 'tile';
         this.manualSlope = 0.0;
         this.lastSentSlope = null;
         this.lfoPeriodSeconds = 60;
         this.lfoStartTime = 0;
         this.camFwdMult = 2.0;
         this.camBwdMult = 1.0;
-        this.slopeSource = 'tile'; // 'tile' (3D補正勾配) | 'gpx' (元GPX勾配・負荷用オプション)
 
         // Bluetooth Smart Trainer
         this.bleManager = new BleTrainerManager();
@@ -35,7 +35,7 @@ class App {
         // 1. UI Controller
         this.ui = new UIController({
             onTogglePlay: () => this.setPlayState(!this.isPlaying),
-            onToggleManualMode: () => this.setLoadMode(this.loadMode === 'auto' ? 'manual' : 'auto'),
+            onToggleManualMode: () => this.setLoadMode(this.loadMode === 'manual' ? this.lastAutoLoadMode : 'manual'),
             onManualSlopeInput: (val, forceManual) => this.setManualSlope(val, forceManual),
             onToggleLfo: () => this.setLoadMode(this.loadMode === 'lfo' ? 'manual' : 'lfo'),
             onLfoPeriodChange: (sec) => { this.lfoPeriodSeconds = sec; },
@@ -71,7 +71,7 @@ class App {
             onBleDisconnect: () => this.bleManager.disconnect(),
             onSelectPreset: (url) => this.loadDefaultGPX(url),
             onLoadGpxFile: (file) => this.loadGPXFile(file),
-            onElevationModeChange: (mode) => this.setSlopeSource(mode)
+            onLoadModeChange: (mode) => this.setLoadMode(mode)
         });
 
         // 2. 標高プロファイル Canvas & 3D マップ
@@ -141,19 +141,26 @@ class App {
         this.mapView.setGoogleApiKey(key);
     }
 
-    setSlopeSource(mode) {
-        this.slopeSource = mode === 'gpx' ? 'gpx' : 'tile';
-        this.course.setSlopeSource(this.slopeSource);
+    setLoadMode(mode) {
+        this.loadMode = mode;
+        if (mode === 'lfo') this.lfoStartTime = performance.now();
+        if (mode === 'tile' || mode === 'gpx') {
+            this.lastAutoLoadMode = mode;
+            this.course.setSlopeSource(mode);
+        }
+        this.ui.updateLfoState(mode === 'lfo');
+        this.ui.updateLoadModeUI(mode);
         this.ui.updateCourseMeta(this.course, this.currentProgress);
-        this.updateState(this.currentProgress);
+        const state = this.currentState();
+        this.ui.updateMetrics(state, this.speedKmh);
+        const isAutoLoad = mode === 'tile' || mode === 'gpx';
+        this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
     }
-
-    // --- Course & GPX Management ---
 
     parseAndApplyGPX(fileText, fallbackName) {
         const { courseName, waypoints } = GPXParser.parseAuto(fileText, fallbackName);
         const finalName = courseName !== 'カスタムコース' ? courseName : fallbackName.replace(/\.(gpx|kml)$/i, '');
-        const activeCourse = new GeoCourseManager(waypoints, finalName, this.slopeSource);
+        const activeCourse = new GeoCourseManager(waypoints, finalName, this.loadMode === 'gpx' ? 'gpx' : 'tile');
         this.course = activeCourse;
         this.setPlayState(false);
         this.currentProgress = 0.0;
@@ -209,14 +216,6 @@ class App {
         const nextMode = this.mapView.cameraMode === 'free' ? 'track' : 'free';
         this.ui.updateCameraModeUI(nextMode === 'free');
         this.mapView.setCameraMode(nextMode, this.currentState());
-    }
-
-    setLoadMode(mode) {
-        this.loadMode = mode;
-        if (mode === 'lfo') this.lfoStartTime = performance.now();
-        this.ui.updateLfoState(mode === 'lfo');
-        this.ui.updateManualModeState(mode !== 'auto');
-        this.sendSlopeToTrainer(mode === 'auto' ? this.currentState().slope : this.manualSlope);
     }
 
     setManualSlope(slope, switchToManual = true) {
@@ -287,7 +286,8 @@ class App {
         const state = this.currentState();
 
         this.ui.updateMetrics(state, this.speedKmh);
-        this.sendSlopeToTrainer(this.loadMode === 'auto' ? state.slope : this.manualSlope);
+        const isAutoLoad = this.loadMode === 'tile' || this.loadMode === 'gpx';
+        this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
         this.chart.setProgress(this.currentProgress);
 
         const isBleMoving = this.bleManager.isConnected && this.bleManager.mode !== 'cadence' && this.speedKmh > 0;

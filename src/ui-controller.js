@@ -50,7 +50,6 @@ export class UIController {
             totalDistTag: $('bottom-total-dist-tag'),
             hudRowLoad: $('hud-row-load'),
             btnManualMode: $('btn-manual-mode'),
-            btnSettingsManual: $('btn-settings-manual'),
             hudRowZoom: $('hud-row-zoom'),
             courseName: $('course-name-display'),
             btnFullscreen: $('btn-fullscreen'),
@@ -59,7 +58,7 @@ export class UIController {
             compassBtn: $('compass-btn'),
             compassDial: $('compass-dial'),
             structureSummaryText: $('structure-summary-text'),
-            elevModeTabs: $('elev-mode-tabs'),
+            loadModeTabs: $('load-mode-tabs'),
             bleModeTabs: $('ble-mode-tabs'),
             panelTrainerLoad: $('panel-trainer-load'),
             panelSpeedCirc: $('panel-speed-circumference'),
@@ -176,10 +175,9 @@ export class UIController {
     bindEvents() {
         const { cb, el } = this;
 
-        // Play / Pause & Manual Mode & LFO
+        // Play / Pause & Load Mode & LFO
         on(el.btnPlay, 'click', () => cb.onTogglePlay?.());
         on(el.btnManualMode, 'click', () => cb.onToggleManualMode?.());
-        on(el.btnSettingsManual, 'click', () => cb.onToggleManualMode?.());
         on(el.testSlopeSlider, 'input', (e) => cb.onManualSlopeInput?.(parseFloat(e.target.value), true));
         on(el.btnLfoToggle, 'click', () => cb.onToggleLfo?.());
         on('lfo-period-select', 'change', (e) => cb.onLfoPeriodChange?.(parseFloat(e.target.value) || 60));
@@ -303,13 +301,11 @@ export class UIController {
         on(el.btnBleDisconnect, 'click', (e) => { e.stopPropagation(); cb.onBleDisconnect?.(); });
         on('preset-select', 'change', (e) => cb.onSelectPreset?.(e.target.value));
 
-        if (el.elevModeTabs) {
-            el.elevModeTabs.querySelectorAll('[data-elev-mode]').forEach((tab) => {
+        if (el.loadModeTabs) {
+            el.loadModeTabs.querySelectorAll('[data-load-mode]').forEach((tab) => {
                 on(tab, 'click', () => {
-                    const mode = tab.dataset.elevMode;
-                    if (!mode) return;
-                    this.updateElevationModeUI(mode);
-                    cb.onElevationModeChange?.(mode);
+                    const mode = tab.dataset.loadMode;
+                    if (mode) cb.onLoadModeChange?.(mode);
                 });
             });
         }
@@ -365,9 +361,16 @@ export class UIController {
         autorunSpeedBox?.classList.toggle('active', isPlaying);
     }
 
-    updateManualModeState(isManual) {
-        this.el.btnManualMode?.classList.toggle('active', isManual);
-        this.el.btnSettingsManual?.classList.toggle('active', isManual);
+    updateLoadModeUI(mode) {
+        this.el.loadModeTabs?.querySelectorAll('[data-load-mode]').forEach((tab) => {
+            tab.classList.toggle('active', tab.dataset.loadMode === mode);
+        });
+        const btn = this.el.btnManualMode;
+        if (btn) {
+            const labels = { manual: 'Manual', tile: '3D補正', gpx: '元GPX', lfo: 'SWEEP' };
+            btn.textContent = labels[mode] || 'Manual';
+            btn.classList.toggle('active', mode === 'manual');
+        }
     }
 
     updateLfoState(isRunning) {
@@ -419,12 +422,6 @@ export class UIController {
         });
         if (panelTrainerLoad) panelTrainerLoad.style.display = mode === 'trainer' ? 'flex' : 'none';
         if (panelSpeedCirc) panelSpeedCirc.style.display = mode === 'speed' ? 'flex' : 'none';
-    }
-
-    updateElevationModeUI(mode) {
-        this.el.elevModeTabs?.querySelectorAll('[data-elev-mode]').forEach((tab) => {
-            tab.classList.toggle('active', tab.dataset.elevMode === mode);
-        });
     }
 
     updateBleConnectionState(state, deviceName = '') {
