@@ -45,6 +45,7 @@ export class UIController {
 
         this.el = {
             btnPlay: $('btn-play'),
+            btnReset: $('btn-reset-progress'),
             canvasSpeedVal: $('canvas-speed-val'),
             autorunSpeedBox: $('autorun-speed-box'),
             totalDistTag: $('bottom-total-dist-tag'),
@@ -177,6 +178,7 @@ export class UIController {
 
         // Play / Pause & Load Mode & LFO
         on(el.btnPlay, 'click', () => cb.onTogglePlay?.());
+        on(el.btnReset, 'click', () => cb.onResetProgress?.());
         on(el.btnManualMode, 'click', () => cb.onToggleManualMode?.());
         on(el.testSlopeSlider, 'input', (e) => cb.onManualSlopeInput?.(parseFloat(e.target.value), true));
         on(el.btnLfoToggle, 'click', () => cb.onToggleLfo?.());
