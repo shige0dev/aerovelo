@@ -63,7 +63,12 @@ export class CesiumEngine {
         scene.fog.density = 0.00008;
         scene.highDynamicRange = false;
         scene.logarithmicDepthBuffer = false;
-        scene.farToNearRatio = 2000.0;
+        // near=2.0m, farToNearRatio=3000 により 2m〜6000m を単一フラスタムで描画し、
+        // 走行点前方 (約200m地点) のフラスタム境界板ポリゴン発生を完全に防ぐ
+        scene.farToNearRatio = 3000.0;
+        if (this.viewer.camera?.frustum) {
+            this.viewer.camera.frustum.near = 2.0;
+        }
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
         }
