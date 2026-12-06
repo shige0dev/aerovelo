@@ -62,7 +62,8 @@ export class CesiumEngine {
         scene.fog.enabled = true;
         scene.fog.density = 0.00008;
         scene.highDynamicRange = false;
-        scene.logarithmicDepthBuffer = true;
+        scene.logarithmicDepthBuffer = false;
+        scene.farToNearRatio = 2000.0;
         if (scene.postProcessStages?.fxaa) {
             scene.postProcessStages.fxaa.enabled = true;
         }
