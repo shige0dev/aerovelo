@@ -154,6 +154,7 @@ class App {
         this.ui.updateCourseMeta(this.course, this.currentProgress);
         const state = this.currentState();
         this.ui.updateMetrics(state, this.speedKmh);
+        this.ui.setFinishVisible(this.currentProgress >= 1.0);
         const isAutoLoad = mode === 'tile' || mode === 'gpx';
         this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
     }
@@ -303,6 +304,7 @@ class App {
         const state = this.currentState();
 
         this.ui.updateMetrics(state, this.speedKmh);
+        this.ui.setFinishVisible(this.currentProgress >= 1.0);
         const isAutoLoad = this.loadMode === 'tile' || this.loadMode === 'gpx';
         this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
         this.chart.setProgress(this.currentProgress);

@@ -75,7 +75,8 @@ export class UIController {
             googleApiKeyInput: $('google-api-key-input'),
             btnApplyGoogleKey: $('btn-apply-google-key'),
             googleKeyStatus: $('google-key-status'),
-            apiKeyBanner: $('api-key-required-banner')
+            apiKeyBanner: $('api-key-required-banner'),
+            finishToast: $('finish-toast')
         };
 
         this.bindEvents();
@@ -179,6 +180,7 @@ export class UIController {
         // Play / Pause & Load Mode & LFO
         on(el.btnPlay, 'click', () => cb.onTogglePlay?.());
         on(el.btnReset, 'click', () => cb.onResetProgress?.());
+        on(el.finishToast, 'click', () => cb.onResetProgress?.());
         on(el.btnManualMode, 'click', () => cb.onToggleManualMode?.());
         on(el.testSlopeSlider, 'input', (e) => cb.onManualSlopeInput?.(parseFloat(e.target.value), true));
         on(el.btnLfoToggle, 'click', () => cb.onToggleLfo?.());
@@ -356,11 +358,17 @@ export class UIController {
     updatePlayState(isPlaying) {
         const { btnPlay, autorunSpeedBox } = this.el;
         if (btnPlay) {
-            btnPlay.textContent = isPlaying ? 'Pause' : 'AutoRun';
+            btnPlay.textContent = isPlaying ? '⏸' : '▶';
             btnPlay.title = isPlaying ? '一時停止 (Pause)' : '自動走行 (AutoRun)';
             btnPlay.classList.toggle('running', isPlaying);
         }
         autorunSpeedBox?.classList.toggle('active', isPlaying);
+    }
+
+    setFinishVisible(visible) {
+        if (this.el.finishToast) {
+            this.el.finishToast.style.display = visible ? 'flex' : 'none';
+        }
     }
 
     updateLoadModeUI(mode) {

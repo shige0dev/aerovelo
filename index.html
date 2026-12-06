@@ -1,4 +1,4 @@
-い<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.3.6">
+    <link rel="stylesheet" href="style.css?v=3.3.7">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -22,12 +22,16 @@
         <div class="api-banner-title">🌍 Google Earth 3D Map API キー未設定</div>
         <div class="api-banner-desc">右上の ⚙️ 設定から Google Map Tiles API キーを入力してください</div>
     </div>
+    <button type="button" id="finish-toast" class="finish-toast" style="display: none;" title="クリックでスタート地点へ戻る">
+        <span class="finish-toast-title">FINISH</span>
+        <span class="finish-toast-sub">タップでスタートへ戻る</span>
+    </button>
 
     <!-- 画面最上段バー: タイトル, コース名(クリックでコース選定), アクション (⚙️ 🎥 ⛶) -->
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.3.6</span>
+            <span class="version-badge" id="app-version">v3.3.7</span>
             <span class="version-badge" id="fps-badge" title="実効フレームレート">--fps</span>
         </div>
         <div class="top-course-group">
@@ -171,8 +175,8 @@
         <canvas id="elevation-canvas"></canvas>
         <!-- AutoRun ボタン ＆ 再生速度スライドボックス (勾配表示範囲・左上に配置) -->
         <div class="canvas-autorun-group">
-            <button type="button" id="btn-play" class="canvas-autorun-btn" title="自動走行 (AutoRun)">AutoRun</button>
-            <button type="button" id="btn-reset-progress" class="canvas-autorun-btn" title="スタート地点へリセット (巻き戻し)">⏮ Reset</button>
+            <button type="button" id="btn-play" class="canvas-autorun-btn" title="自動走行 (AutoRun)">▶</button>
+            <button type="button" id="btn-reset-progress" class="canvas-autorun-btn" title="スタート地点へリセット (巻き戻し)">|◀◀</button>
             <div id="autorun-speed-box" class="canvas-autorun-speed-box" title="AUTORUN再生速度: 上下スワイプ・ホイールで変更可能">
                 <span id="canvas-speed-val" class="canvas-speed-val">25.00</span>
                 <span class="canvas-speed-unit">km/h</span>
@@ -296,6 +300,6 @@
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.3.6"></script>
+    <script type="module" src="src/main.js?v=3.3.7"></script>
 </body>
 </html>
