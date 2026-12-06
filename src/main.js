@@ -177,7 +177,7 @@ class App {
             if (this.course !== activeCourse) return;
             this.ui.updateCourseMeta(this.course, this.currentProgress);
             this.chart.setCourse(this.course);
-            if (activeCourse.isTileSynced) {
+            if (activeCourse.isTileSynced && !activeCourse.motorwayCrossings?.length) {
                 this.mapView.refreshCourseDisplay();
             } else {
                 this.mapView.syncCourseElevations();

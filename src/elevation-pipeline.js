@@ -221,8 +221,8 @@ function finalizeElevationProfile(points, keyIndices, sampledHeights, structureR
         }
     }
 
-    // スパイク除去 → 往復同地点の高度統一 → 全点展開 → 100m平均 → 橋前後30m直線化
-    const despiked = suppressSurfaceSpikes(keyDists, keyAlts, 40, 2.5);
+    // スパイク除去（全幅150m） → 往復同地点の高度統一 → 全点展開 → 100m平均 → 橋前後30m直線化
+    const despiked = suppressSurfaceSpikes(keyDists, keyAlts, 75, 2.0);
     const aligned = alignRoundTripHeights(points, keyIndices, despiked, 20);
 
     const rawAlts = new Float64Array(n);
@@ -258,6 +258,7 @@ export async function computeTileElevations({
     viewer,
     points,
     structureRanges = [],
+    motorwayCrossings = [],
     totalDistance = 0,
     centerDist = 0,
     excludeEntities = [],
@@ -277,12 +278,14 @@ export async function computeTileElevations({
     if (keyIndices[keyIndices.length - 1] !== n - 1) keyIndices.push(n - 1);
 
     const sampledHeights = new Array(keyIndices.length).fill(null);
+    const isUnderMotorway = (d) => motorwayCrossings.some((r) => d >= r.d0 && d <= r.d1);
 
-    // Stage 1: 現在地周辺 (±3km) を優先抽出
+    // Stage 1: 現在地周辺 (±3km) を優先抽出（直交高速道路マスク区間は取得せず前後一般道から補間）
     const priorityBatch = [];
     const restBatch = [];
     for (let k = 0; k < keyIndices.length; k++) {
         const d = points[keyIndices[k]].dist || 0;
+        if (isUnderMotorway(d)) continue;
         if (Math.abs(d - centerDist) <= 3000 || keyIndices.length <= 140) {
             priorityBatch.push(k);
         } else {

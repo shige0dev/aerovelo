@@ -74,7 +74,8 @@ async function fetchFromOsmApiV06(bbox) {
             if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
                 nodes.set(el.id, { lon: el.lon, lat: el.lat });
             } else if (el.type === 'way' && el.tags?.highway && Array.isArray(el.nodes)) {
-                if (isStructureTag(el.tags.tunnel) || isStructureTag(el.tags.bridge)) {
+                const hw = el.tags.highway;
+                if (isStructureTag(el.tags.tunnel) || isStructureTag(el.tags.bridge) || hw === 'motorway' || hw === 'motorway_link') {
                     ways.push(el);
                 }
             }
@@ -104,7 +105,7 @@ async function fetchFromOsmApiV06(bbox) {
  */
 async function fetchFromOverpassBbox(bbox) {
     const bboxStr = `${bbox.minLat.toFixed(5)},${bbox.minLon.toFixed(5)},${bbox.maxLat.toFixed(5)},${bbox.maxLon.toFixed(5)}`;
-    const query = `[out:json][timeout:12];(way["highway"]["bridge"]["bridge"!="no"](${bboxStr});way["highway"]["tunnel"]["tunnel"!="no"](${bboxStr}););out tags geom;`;
+    const query = `[out:json][timeout:12];(way["highway"]["bridge"]["bridge"!="no"](${bboxStr});way["highway"]["tunnel"]["tunnel"!="no"](${bboxStr});way["highway"~"^(motorway|motorway_link)$"](${bboxStr}););out tags geom;`;
 
     for (const endpoint of OVERPASS_ENDPOINTS) {
         const ctrl = new AbortController();
@@ -163,8 +164,10 @@ export async function fetchOsmStructures(samples) {
 
     if (overpassWays !== null) {
         for (const w of overpassWays) wayMap.set(w.id, w);
+        const allWays = [...wayMap.values()];
         return {
-            ranges: matchStructures(samples, [...wayMap.values()]),
+            ranges: matchStructures(samples, allWays),
+            motorwayCrossings: matchMotorwayCrossings(samples, allWays),
             source: 'Overpass API'
         };
     }
@@ -181,10 +184,87 @@ export async function fetchOsmStructures(samples) {
     }
 
     if (!anySuccess) return null;
+    const allWays = [...wayMap.values()];
     return {
-        ranges: matchStructures(samples, [...wayMap.values()]),
+        ranges: matchStructures(samples, allWays),
+        motorwayCrossings: matchMotorwayCrossings(samples, allWays),
         source: 'OSM API v0.6'
     };
+}
+
+/**
+ * コースと直交・交差する高速道路 (motorway / motorway_link) 区間を抽出し、
+ * 高架下くぐり抜け時の Tile API 高架高さ誤検出を除外するためのマスク区間 [d0, d1] を返す
+ */
+export function matchMotorwayCrossings(samples, ways, tolM = 28, padM = 40) {
+    if (!samples || samples.length < 2 || !ways || !ways.length) return [];
+
+    const lat0 = samples[0].lat, lon0 = samples[0].lon;
+    const kx = Math.cos((lat0 * Math.PI) / 180) * 111320;
+    const ky = 110540;
+    const toXY = (lon, lat) => [(lon - lon0) * kx, (lat - lat0) * ky];
+
+    const hwSegs = [];
+    for (const w of ways) {
+        const hw = w.tags?.highway;
+        if ((hw !== 'motorway' && hw !== 'motorway_link') || !Array.isArray(w.geometry) || w.geometry.length < 2) continue;
+        // トンネル内の高速道路は地上路面を邪魔しないため除外
+        if (isStructureTag(w.tags?.tunnel)) continue;
+        const wxy = w.geometry.map((g) => toXY(g.lon, g.lat));
+        for (let k = 0; k < wxy.length - 1; k++) {
+            const [ax, ay] = wxy[k];
+            const [bx, by] = wxy[k + 1];
+            const dx = bx - ax, dy = by - ay;
+            const len2 = dx * dx + dy * dy;
+            if (len2 < 0.25) continue;
+            hwSegs.push({
+                ax, ay, dx, dy, len2,
+                minX: Math.min(ax, bx) - tolM,
+                maxX: Math.max(ax, bx) + tolM,
+                minY: Math.min(ay, by) - tolM,
+                maxY: Math.max(ay, by) + tolM
+            });
+        }
+    }
+    if (!hwSegs.length) return [];
+
+    const total = samples[samples.length - 1].dist || 0;
+    const raw = [];
+    let cur = null;
+
+    for (let i = 0; i < samples.length; i++) {
+        const [px, py] = toXY(samples[i].lon, samples[i].lat);
+        const d = samples[i].dist || 0;
+        let hit = false;
+        for (const hs of hwSegs) {
+            if (px < hs.minX || px > hs.maxX || py < hs.minY || py > hs.maxY) continue;
+            const proj = clamp(((px - hs.ax) * hs.dx + (py - hs.ay) * hs.dy) / hs.len2, 0, 1);
+            const dist = Math.hypot(px - (hs.ax + proj * hs.dx), py - (hs.ay + proj * hs.dy));
+            if (dist <= tolM) { hit = true; break; }
+        }
+        if (hit) {
+            if (!cur) cur = { d0: d, d1: d };
+            else cur.d1 = d;
+        } else if (cur) {
+            raw.push(cur);
+            cur = null;
+        }
+    }
+    if (cur) raw.push(cur);
+
+    // 250m 未満の交差（高架下くぐり抜け）のみ前後 ±40m マスク化
+    const masked = raw
+        .filter((r) => (r.d1 - r.d0) < 250)
+        .map((r) => ({ d0: Math.max(0, r.d0 - padM), d1: Math.min(total, r.d1 + padM) }))
+        .sort((a, b) => a.d0 - b.d0);
+
+    const merged = [];
+    for (const r of masked) {
+        const last = merged[merged.length - 1];
+        if (last && r.d0 <= last.d1) last.d1 = Math.max(last.d1, r.d1);
+        else merged.push({ ...r });
+    }
+    return merged;
 }
 
 /**
@@ -200,9 +280,11 @@ export function matchStructures(samples, ways) {
     const ky = 110540;
     const toXY = (lon, lat) => [(lon - lon0) * kx, (lat - lat0) * ky];
 
-    // 1. OSM の橋・トンネル線分リストを抽出
+    // 1. OSM の橋・トンネル線分リストを抽出（高速道路は一般道への誤認識防止のため除外）
     const structSegs = [];
     for (const w of ways) {
+        const hw = w.tags?.highway;
+        if (hw === 'motorway' || hw === 'motorway_link') continue;
         const type = isStructureTag(w.tags?.tunnel) ? 'tunnel' : isStructureTag(w.tags?.bridge) ? 'bridge' : null;
         if (!type || !Array.isArray(w.geometry) || !w.geometry.length) continue;
         const name = w.tags?.name || '';

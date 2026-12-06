@@ -92,6 +92,7 @@ export class MapViewController {
             viewer: this.engine.viewer,
             points: course.interpolatedPoints,
             structureRanges: course.structureRanges,
+            motorwayCrossings: course.motorwayCrossings,
             totalDistance: course.totalDistance,
             centerDist: this.lastState?.distance ?? 0,
             excludeEntities: this.renderer.getAllEntities(),

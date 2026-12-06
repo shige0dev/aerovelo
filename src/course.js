@@ -29,6 +29,7 @@ export class GeoCourseManager {
         this.name = name;
         this.rawWaypoints = waypoints;
         this.structureRanges = [];
+        this.motorwayCrossings = [];
         this.osmStructuresChecked = false;
         this.osmStatus = 'pending';
         this.osmSource = '';
@@ -62,6 +63,7 @@ export class GeoCourseManager {
         this.osmStatus = 'ok';
         this.osmSource = res.source || 'OSM API v0.6';
         this.structureRanges = GeoCourseManager.mergeStructureRanges(res.ranges || []);
+        this.motorwayCrossings = res.motorwayCrossings || [];
 
         if (this.tileEllipAlts) {
             linearizeStructures(this.interpolatedPoints, this.tileEllipAlts, this.structureRanges, this.totalDistance, 30);
