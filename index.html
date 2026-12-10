@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.3.17">
+    <link rel="stylesheet" href="style.css?v=3.3.18">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -31,7 +31,7 @@
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.3.17</span>
+            <span class="version-badge" id="app-version">v3.3.18</span>
             <span class="version-badge" id="fps-badge" title="実効フレームレート">--fps</span>
         </div>
         <div class="top-course-group">
@@ -229,7 +229,10 @@
         <div class="modal-body">
             <!-- Google Earth 高精細 3D マップ (Map Tiles API キー設定) -->
             <div class="settings-section">
-                <div class="settings-sec-title">🌍 Google Earth 3D Map</div>
+                <div class="label-row">
+                    <div class="settings-sec-title">🌍 Google Earth 3D Map</div>
+                    <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener noreferrer" class="btn action-link mini-get-key-btn" title="Google Cloud Console で Map Tiles API キーを取得">GET APIKEY</a>
+                </div>
                 <div class="api-key-row">
                     <input type="password" id="google-api-key-input" class="api-key-input" placeholder="Map Tiles API Key" autocomplete="off" spellcheck="false" title="Google Maps Platform (Map Tiles API) キーを入力（空欄で適用すると解除）">
                     <button type="button" id="btn-apply-google-key" class="btn primary mini-apply-btn">適用</button>
@@ -314,6 +317,6 @@
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.3.17"></script>
+    <script type="module" src="src/main.js?v=3.3.18"></script>
 </body>
 </html>
