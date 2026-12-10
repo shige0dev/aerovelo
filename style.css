@@ -298,6 +298,12 @@ input[type="range"]::-webkit-slider-thumb {
 .compact-scan-row { margin-top: 3px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 4px; padding: 3px 6px; }
 .btn.mini-scan-btn.running { background: var(--climb); color: #fff; }
 .lfo-period-wrap { display: flex; align-items: center; gap: 2px; font-size: var(--text-sm); color: var(--muted); }
+.circ-number-input {
+    width: 68px; padding: 2px 5px; border-radius: 4px; text-align: right; outline: none;
+    background: rgba(0, 0, 0, 0.55); border: 1px solid var(--glass-border);
+    color: var(--text); font-size: var(--text-sm); font-family: var(--font-mono); font-weight: 700;
+}
+.circ-number-input:focus { border-color: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
 
 /* Google Earth API キー入力 */
 .api-key-input {

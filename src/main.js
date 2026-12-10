@@ -69,6 +69,7 @@ class App {
                 this.bleManager.setMode(mode);
             },
             onWheelCircChange: (mm) => this.bleManager.setWheelCircumference(mm),
+            onCadenceCircChange: (mm) => this.bleManager.setCadenceCircumference(mm),
             onBleConnect: (mode) => this.connectBle(mode),
             onBleDisconnect: () => this.bleManager.disconnect(),
             onSelectPreset: (url) => this.loadDefaultGPX(url),
@@ -309,7 +310,7 @@ class App {
         this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
         this.chart.setProgress(this.currentProgress);
 
-        const isBleMoving = this.bleManager.isConnected && this.bleManager.mode !== 'cadence' && this.speedKmh > 0;
+        const isBleMoving = this.bleManager.isConnected && this.speedKmh > 0;
         const isMoving = !forceInstant && (this.isPlaying || isBleMoving);
         this.mapView.updateRiderAndCamera(state, forceInstant, isMoving);
     }
@@ -336,7 +337,7 @@ class App {
             this.setManualSlope(Math.round(tri * 70) / 10, false);
         }
 
-        const isBleRiding = this.bleManager.isConnected && this.bleManager.mode !== 'cadence' && this.speedKmh > 0;
+        const isBleRiding = this.bleManager.isConnected && this.speedKmh > 0;
         if (this.isPlaying || isBleRiding) {
             if (!this.lastFrameTime) this.lastFrameTime = timestamp;
             const dt = Math.min((timestamp - this.lastFrameTime) / 1000, 0.1);

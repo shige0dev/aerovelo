@@ -20,6 +20,7 @@ export class UIController {
         this.currentZoom = 16.5;
         this.bleDeviceType = 'trainer';
         this.wheelCircMm = 2105;
+        this.cadenceCircMm = 5260;
 
         // HUD数値表示ノードマップ (hud-<metric>-val に統一)
         this.hud = {
@@ -65,7 +66,11 @@ export class UIController {
             panelSpeedCirc: $('panel-speed-circumference'),
             wheelCircRow: $('wheel-circ-row'),
             wheelCircSlider: $('wheel-circ-slider'),
-            wheelCircVal: $('wheel-circ-val'),
+            wheelCircInput: $('wheel-circ-input'),
+            panelCadenceCirc: $('panel-cadence-circumference'),
+            cadenceCircRow: $('cadence-circ-row'),
+            cadenceCircSlider: $('cadence-circ-slider'),
+            cadenceCircInput: $('cadence-circ-input'),
             btnBleConnect: $('btn-ble-connect'),
             btnBleDisconnect: $('btn-ble-disconnect'),
             bleStatusText: $('ble-status-text'),
@@ -288,17 +293,49 @@ export class UIController {
         }
 
         const applyWheelCirc = (val) => {
-            const mm = Math.round(clamp(val, 1900, 2300));
+            if (isNaN(val)) return;
+            const mm = Math.round(clamp(val, 1000, 3000));
             this.wheelCircMm = mm;
-            if (el.wheelCircSlider) el.wheelCircSlider.value = mm;
-            if (el.wheelCircVal) el.wheelCircVal.textContent = `${mm} mm`;
+            if (el.wheelCircSlider) el.wheelCircSlider.value = clamp(mm, 1900, 2300);
+            if (el.wheelCircInput && document.activeElement !== el.wheelCircInput) el.wheelCircInput.value = mm;
             cb.onWheelCircChange?.(mm);
         };
         on(el.wheelCircSlider, 'input', (e) => applyWheelCirc(parseFloat(e.target.value)));
+        on(el.wheelCircInput, 'input', (e) => {
+            const v = parseFloat(e.target.value);
+            if (!isNaN(v) && v >= 1000 && v <= 3000) applyWheelCirc(v);
+        });
+        on(el.wheelCircInput, 'change', (e) => {
+            applyWheelCirc(parseFloat(e.target.value));
+            if (el.wheelCircInput) el.wheelCircInput.value = this.wheelCircMm;
+        });
         this.bindScrubber(el.wheelCircRow, {
             min: 1900, max: 2300, step: 1, pxPerStep: 3,
             getValue: () => this.wheelCircMm,
             onInput: (v) => applyWheelCirc(v)
+        });
+
+        const applyCadenceCirc = (val) => {
+            if (isNaN(val)) return;
+            const mm = Math.round(clamp(val, 1000, 15000));
+            this.cadenceCircMm = mm;
+            if (el.cadenceCircSlider) el.cadenceCircSlider.value = clamp(mm, 1500, 10000);
+            if (el.cadenceCircInput && document.activeElement !== el.cadenceCircInput) el.cadenceCircInput.value = mm;
+            cb.onCadenceCircChange?.(mm);
+        };
+        on(el.cadenceCircSlider, 'input', (e) => applyCadenceCirc(parseFloat(e.target.value)));
+        on(el.cadenceCircInput, 'input', (e) => {
+            const v = parseFloat(e.target.value);
+            if (!isNaN(v) && v >= 1000 && v <= 15000) applyCadenceCirc(v);
+        });
+        on(el.cadenceCircInput, 'change', (e) => {
+            applyCadenceCirc(parseFloat(e.target.value));
+            if (el.cadenceCircInput) el.cadenceCircInput.value = this.cadenceCircMm;
+        });
+        this.bindScrubber(el.cadenceCircRow, {
+            min: 1500, max: 10000, step: 10, pxPerStep: 3,
+            getValue: () => this.cadenceCircMm,
+            onInput: (v) => applyCadenceCirc(v)
         });
 
         on(el.btnBleConnect, 'click', () => cb.onBleConnect?.(this.bleDeviceType));
@@ -426,12 +463,13 @@ export class UIController {
 
     updateBleModeUI(mode) {
         this.bleDeviceType = mode;
-        const { bleModeTabs, panelTrainerLoad, panelSpeedCirc } = this.el;
+        const { bleModeTabs, panelTrainerLoad, panelSpeedCirc, panelCadenceCirc } = this.el;
         bleModeTabs?.querySelectorAll('.ble-mode-tab').forEach((tab) => {
             tab.classList.toggle('active', tab.dataset.mode === mode);
         });
         if (panelTrainerLoad) panelTrainerLoad.style.display = mode === 'trainer' ? 'flex' : 'none';
         if (panelSpeedCirc) panelSpeedCirc.style.display = mode === 'speed' ? 'flex' : 'none';
+        if (panelCadenceCirc) panelCadenceCirc.style.display = mode === 'cadence' ? 'flex' : 'none';
     }
 
     updateBleConnectionState(state, deviceName = '') {

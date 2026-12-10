@@ -22,6 +22,7 @@ export class BleTrainerManager {
         this.hasControl = false;
         this.mode = 'trainer'; // 'trainer' | 'speed' | 'cadence'
         this.wheelCircumferenceMm = 2105; // 700x25C 標準周長 (mm)
+        this.cadenceCircumferenceMm = 5260; // ケイデンス1回転あたり進み周長 (mm: 約700x25C×ギア比2.5)
         this.listeners = { data: [], connected: [], disconnected: [] };
         this.lastSentSlope = null;
         this.lastSendTime = 0;
@@ -39,6 +40,8 @@ export class BleTrainerManager {
         this.lastCscSpeed = 0;
         this.prevCrankRevs = null;
         this.prevCrankTime = null;
+        this.initialCrankRevs = null;
+        this.lastTotalCrankRevs = null;
         this.lastCrankMoveTime = 0;
         this.lastCscCadence = 0;
     }
@@ -51,6 +54,13 @@ export class BleTrainerManager {
         const val = Number(mm);
         if (!isNaN(val) && val >= 1000 && val <= 3000) {
             this.wheelCircumferenceMm = Math.round(val);
+        }
+    }
+
+    setCadenceCircumference(mm) {
+        const val = Number(mm);
+        if (!isNaN(val) && val >= 1000 && val <= 15000) {
+            this.cadenceCircumferenceMm = Math.round(val);
         }
     }
 
@@ -277,10 +287,8 @@ export class BleTrainerManager {
             }
 
             this.lastTotalWheelRevs = cumWheelRevs;
-            if (this.mode === 'speed') {
-                const totalRevs = Math.max(0, cumWheelRevs - this.initialWheelRevs);
-                sessionDistanceMeters = totalRevs * (this.wheelCircumferenceMm / 1000);
-            }
+            const totalRevs = Math.max(0, cumWheelRevs - this.initialWheelRevs);
+            sessionDistanceMeters = totalRevs * (this.wheelCircumferenceMm / 1000);
         }
 
         // Bit 1: Crank Revolution Data Present (ケイデンスセンサー)
@@ -288,7 +296,8 @@ export class BleTrainerManager {
             const cumCrankRevs = value.getUint16(offset, true);
             const lastCrankTime = value.getUint16(offset + 2, true); // 1/1024秒単位
 
-            if (this.prevCrankRevs === null) {
+            if (this.initialCrankRevs === null) {
+                this.initialCrankRevs = cumCrankRevs;
                 this.prevCrankRevs = cumCrankRevs;
                 this.prevCrankTime = lastCrankTime;
                 this.lastCrankMoveTime = now;
@@ -306,12 +315,17 @@ export class BleTrainerManager {
                     cadenceRpm = (now - this.lastCrankMoveTime > 2500) ? 0 : this.lastCscCadence;
                 }
             }
+            this.lastTotalCrankRevs = cumCrankRevs;
         }
 
-        // ケイデンスセンサー単体モードのときはケイデンス表示のみを更新（速度・距離は動かさない）
-        if (this.mode === 'cadence') {
-            speedKmh = null;
-            sessionDistanceMeters = null;
+        // 優先順位: スピードセンサー (Bit 0) が無いときのみケイデンスと設定周長から速度・距離を算出
+        if (speedKmh === null && cadenceRpm !== null) {
+            const circM = this.cadenceCircumferenceMm / 1000;
+            speedKmh = (cadenceRpm * circM * 60) / 1000;
+            if (this.lastTotalCrankRevs !== null && this.initialCrankRevs !== null) {
+                const totalCrankRevs = (this.lastTotalCrankRevs - this.initialCrankRevs + 65536) % 65536;
+                sessionDistanceMeters = totalCrankRevs * circM;
+            }
         }
 
         this.emit('data', {
@@ -340,5 +354,6 @@ export class BleTrainerManager {
     resetDistance() {
         this.initialDistanceMeters = this.lastTotalDistanceMeters ?? null;
         this.initialWheelRevs = this.lastTotalWheelRevs ?? null;
+        this.initialCrankRevs = this.lastTotalCrankRevs ?? null;
     }
 }
