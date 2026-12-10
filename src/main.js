@@ -1,10 +1,10 @@
-import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js';
-import { clamp } from './utils.js';
-import { GPXParser } from './gpx-parser.js';
-import { BleTrainerManager } from './ble.js';
-import { ElevationChart } from './elevation-chart.js';
-import { MapViewController } from './map-view.js';
-import { UIController } from './ui-controller.js';
+import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.15';
+import { clamp } from './utils.js?v=3.3.15';
+import { GPXParser } from './gpx-parser.js?v=3.3.15';
+import { BleTrainerManager } from './ble.js?v=3.3.15';
+import { ElevationChart } from './elevation-chart.js?v=3.3.15';
+import { MapViewController } from './map-view.js?v=3.3.15';
+import { UIController } from './ui-controller.js?v=3.3.15';
 
 class App {
     constructor() {
