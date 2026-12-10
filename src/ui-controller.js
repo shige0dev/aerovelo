@@ -82,8 +82,7 @@ export class UIController {
             testSlopeSlider: $('test-slope-slider'),
             testSlopeVal: $('test-slope-val'),
             btnLfoToggle: $('btn-lfo-toggle'),
-            googleApiKeyInput: $('google-api-key-input'),
-            btnApplyGoogleKey: $('btn-apply-google-key'),
+            btnGoogleUserKey: $('btn-google-user-key'),
             googleKeyStatus: $('google-key-status'),
             apiKeyBanner: $('api-key-required-banner'),
             finishToast: $('finish-toast')
@@ -245,18 +244,8 @@ export class UIController {
             });
         });
 
-        // Google Earth 3D Map API キー適用 (セッティングダイアログ)
-        const submitGoogleKey = () => {
-            const key = (el.googleApiKeyInput?.value || '').trim();
-            cb.onGoogleApiKeyApply?.(key);
-        };
-        on(el.btnApplyGoogleKey, 'click', submitGoogleKey);
-        on(el.googleApiKeyInput, 'keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                submitGoogleKey();
-            }
-        });
+        // Google Earth 3D Map API キー入力ダイアログ
+        on(el.btnGoogleUserKey, 'click', () => cb.onSelectUserApiKey?.());
 
         // カメラ調整スライダー一括バインド (camControls と CAM_SLIDER_FORMATTERS を共有)
         for (const [key, ctrl] of Object.entries(this.camControls)) {
@@ -486,10 +475,8 @@ export class UIController {
         }
     }
 
-    setGoogleApiKeyValue(key) {
-        if (this.el.googleApiKeyInput) {
-            this.el.googleApiKeyInput.value = key || '';
-        }
+    updateGoogleApiModeUI(hasKey) {
+        this.el.btnGoogleUserKey?.classList.toggle('connected', !!hasKey);
     }
 
     updateGoogleApiStatus(status, message) {

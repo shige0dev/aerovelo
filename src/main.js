@@ -1,10 +1,12 @@
-import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.18';
-import { clamp } from './utils.js?v=3.3.18';
-import { GPXParser } from './gpx-parser.js?v=3.3.18';
-import { BleTrainerManager } from './ble.js?v=3.3.18';
-import { ElevationChart } from './elevation-chart.js?v=3.3.18';
-import { MapViewController } from './map-view.js?v=3.3.18';
-import { UIController } from './ui-controller.js?v=3.3.18';
+import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.21';
+import { clamp } from './utils.js?v=3.3.21';
+import { GPXParser } from './gpx-parser.js?v=3.3.21';
+import { BleTrainerManager } from './ble.js?v=3.3.21';
+import { ElevationChart } from './elevation-chart.js?v=3.3.21';
+import { MapViewController } from './map-view.js?v=3.3.21';
+import { UIController } from './ui-controller.js?v=3.3.21';
+
+const STORAGE_KEY_USER_API = 'aerovelo_google_3d_key';
 
 class App {
     constructor() {
@@ -62,7 +64,7 @@ class App {
                 this.updateState(this.currentProgress, true);
             },
             onToggleMarker: (type, isVisible) => this.mapView.setMarkerVisibility({ [type]: isVisible }),
-            onGoogleApiKeyApply: (key) => this.applyGoogleApiKey(key),
+            onSelectUserApiKey: () => this.promptAndApplyUserApiKey(),
             onResetNorth: () => {
                 this.mapView.setCameraParams({ orbit: 0 }, this.currentState());
                 this.ui.syncCameraParams({ orbit: 0 });
@@ -115,12 +117,15 @@ class App {
 
         // デフォルトコース（御堂筋）を先に取得してカメラ位置を確定させてから Google 3D Tiles を開始
         // （仮コース座標の無駄なタイル読み込みを防止）
-        const savedGoogleKey = (localStorage.getItem('aerovelo_google_3d_key') || '').trim();
+        localStorage.removeItem('aerovelo_google_3d_mode');
+        const savedUserKey = (localStorage.getItem(STORAGE_KEY_USER_API) || '').trim();
+
         this.loadDefaultGPX('gpx/midousuji_4.20km_D45.gpx').finally(() => {
-            if (savedGoogleKey) {
-                this.ui.setGoogleApiKeyValue(savedGoogleKey);
-                this.mapView.setGoogleApiKey(savedGoogleKey);
+            if (savedUserKey) {
+                this.ui.updateGoogleApiModeUI(true);
+                this.mapView.setGoogleApiKey(savedUserKey);
             } else {
+                this.ui.updateGoogleApiModeUI(false);
                 this.ui.updateGoogleApiStatus('idle', 'API キー未設定');
             }
         });
@@ -136,14 +141,23 @@ class App {
         this.chart.draw();
     }
 
-    applyGoogleApiKey(rawKey) {
-        const key = (rawKey || '').trim();
+    promptAndApplyUserApiKey() {
+        const currentUserKey = (localStorage.getItem(STORAGE_KEY_USER_API) || '').trim();
+        const input = window.prompt(
+            'Google Maps Platform (Map Tiles API) の API キーを入力してください。\n（空欄で OK を押すとキーを解除します）',
+            currentUserKey
+        );
+        if (input === null) return;
+        const key = input.trim();
         if (key) {
-            localStorage.setItem('aerovelo_google_3d_key', key);
+            localStorage.setItem(STORAGE_KEY_USER_API, key);
+            this.ui.updateGoogleApiModeUI(true);
+            this.mapView.setGoogleApiKey(key);
         } else {
-            localStorage.removeItem('aerovelo_google_3d_key');
+            localStorage.removeItem(STORAGE_KEY_USER_API);
+            this.ui.updateGoogleApiModeUI(false);
+            this.mapView.setGoogleApiKey('');
         }
-        this.mapView.setGoogleApiKey(key);
     }
 
     setLoadMode(mode) {
