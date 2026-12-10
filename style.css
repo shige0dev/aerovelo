@@ -323,8 +323,10 @@ input[type="range"]::-webkit-slider-thumb {
 .api-key-input:focus { border-color: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
 .api-key-input::placeholder { color: rgba(255, 255, 255, 0.35); }
 .mini-apply-btn { flex: none; padding: 4px 8px; font-size: var(--text-sm); font-weight: 700; }
-.mini-get-key-btn { flex: none; padding: 1px 6px; font-size: var(--text-xs); font-weight: 700; text-decoration: none; }
-.api-key-set-btn { width: 100%; justify-content: center; }
+.api-key-inline-btns { display: flex; align-items: center; gap: 4px; flex: none; }
+.mini-get-key-btn, .mini-set-key-btn { flex: none; padding: 2px 6px; font-size: var(--text-xs); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.mini-set-key-btn { background: rgba(0, 240, 255, 0.12); border-color: rgba(0, 240, 255, 0.35); color: #38bdf8; }
+.mini-set-key-btn.connected { background: rgba(16, 185, 129, 0.22); border-color: var(--flat); color: #a7f3d0; }
 
 .api-key-status {
     font-size: var(--text-xs); color: var(--muted); padding: 3px 5px; border-radius: 3px;

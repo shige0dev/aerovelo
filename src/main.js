@@ -1,10 +1,10 @@
-import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.21';
-import { clamp } from './utils.js?v=3.3.21';
-import { GPXParser } from './gpx-parser.js?v=3.3.21';
-import { BleTrainerManager } from './ble.js?v=3.3.21';
-import { ElevationChart } from './elevation-chart.js?v=3.3.21';
-import { MapViewController } from './map-view.js?v=3.3.21';
-import { UIController } from './ui-controller.js?v=3.3.21';
+import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.22';
+import { clamp } from './utils.js?v=3.3.22';
+import { GPXParser } from './gpx-parser.js?v=3.3.22';
+import { BleTrainerManager } from './ble.js?v=3.3.22';
+import { ElevationChart } from './elevation-chart.js?v=3.3.22';
+import { MapViewController } from './map-view.js?v=3.3.22';
+import { UIController } from './ui-controller.js?v=3.3.22';
 
 const STORAGE_KEY_USER_API = 'aerovelo_google_3d_key';
 
