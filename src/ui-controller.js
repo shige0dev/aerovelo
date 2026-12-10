@@ -83,7 +83,6 @@ export class UIController {
             testSlopeVal: $('test-slope-val'),
             btnLfoToggle: $('btn-lfo-toggle'),
             btnGoogleUserKey: $('btn-google-user-key'),
-            googleKeyStatus: $('google-key-status'),
             apiKeyBanner: $('api-key-required-banner'),
             finishToast: $('finish-toast')
         };
@@ -479,15 +478,8 @@ export class UIController {
         this.el.btnGoogleUserKey?.classList.toggle('connected', !!hasKey);
     }
 
-    updateGoogleApiStatus(status, message) {
-        const { googleKeyStatus, apiKeyBanner } = this.el;
-        if (googleKeyStatus) {
-            googleKeyStatus.textContent = message || '';
-            googleKeyStatus.className = 'api-key-status';
-            if (status === 'ok' || status === 'loading' || status === 'error') {
-                googleKeyStatus.classList.add(status);
-            }
-        }
+    updateGoogleApiStatus(status) {
+        const { apiKeyBanner } = this.el;
         if (apiKeyBanner) {
             apiKeyBanner.style.display = (status === 'ok' || status === 'loading') ? 'none' : 'block';
         }
