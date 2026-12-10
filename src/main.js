@@ -32,6 +32,8 @@ class App {
         this.bleManager = new BleTrainerManager();
         this.hasBleDistance = false;
         this.baseProgressAtBleStart = 0;
+        this.bleTargetProgress = null;
+        this.bleLastSyncTime = 0;
 
         // 1. UI Controller
         this.ui = new UIController({
@@ -167,6 +169,10 @@ class App {
         this.course = activeCourse;
         this.setPlayState(false);
         this.currentProgress = 0.0;
+        if (this.bleManager.isConnected) this.bleManager.resetDistance();
+        this.baseProgressAtBleStart = 0.0;
+        this.bleTargetProgress = 0.0;
+        this.bleLastSyncTime = performance.now();
 
         this.ui.updateCourseMeta(this.course, 0.0);
         this.chart.setCourse(this.course);
@@ -268,11 +274,15 @@ class App {
         this.bleManager.on('connected', () => {
             this.baseProgressAtBleStart = this.currentProgress;
             this.hasBleDistance = false;
+            this.bleTargetProgress = null;
+            this.bleLastSyncTime = 0;
         });
 
         this.bleManager.on('disconnected', () => {
             this.ui.updateBleConnectionState('disconnected');
             this.hasBleDistance = false;
+            this.bleTargetProgress = null;
+            this.bleLastSyncTime = 0;
         });
 
         this.bleManager.on('data', (data) => {
@@ -282,7 +292,8 @@ class App {
             if (data.sessionDistanceMeters !== null && this.course.totalDistance > 0) {
                 this.hasBleDistance = true;
                 const progressDelta = data.sessionDistanceMeters / this.course.totalDistance;
-                this.updateState(Math.min(1.0, this.baseProgressAtBleStart + progressDelta));
+                this.bleTargetProgress = Math.min(1.0, this.baseProgressAtBleStart + progressDelta);
+                this.bleLastSyncTime = performance.now();
             }
         });
     }
@@ -292,6 +303,8 @@ class App {
     setManualProgress(progress) {
         if (this.bleManager.isConnected) this.bleManager.resetDistance();
         this.baseProgressAtBleStart = progress;
+        this.bleTargetProgress = progress;
+        this.bleLastSyncTime = performance.now();
         this.updateState(progress, true);
     }
 
@@ -338,20 +351,32 @@ class App {
         }
 
         const isBleRiding = this.bleManager.isConnected && this.speedKmh > 0;
-        if (this.isPlaying || isBleRiding) {
+        const isBleSyncActive = !this.isPlaying && this.bleManager.isConnected && this.hasBleDistance && this.bleTargetProgress !== null;
+        if ((this.isPlaying || isBleRiding || isBleSyncActive) && this.course.totalDistance > 0) {
             if (!this.lastFrameTime) this.lastFrameTime = timestamp;
             const dt = Math.min((timestamp - this.lastFrameTime) / 1000, 0.1);
             this.lastFrameTime = timestamp;
 
-            if (!this.hasBleDistance && this.course.totalDistance > 0) {
-                const distMoved = ((this.speedKmh * 1000) / 3600) * dt;
-                const nextProgress = this.currentProgress + distMoved / this.course.totalDistance;
-                if (nextProgress >= 1.0) {
-                    if (this.isPlaying) this.setPlayState(false);
-                    this.updateState(1.0);
-                } else {
-                    this.updateState(nextProgress);
+            const distMoved = (this.isPlaying || isBleRiding) ? ((this.speedKmh * 1000) / 3600) * dt : 0;
+            let nextProgress = this.currentProgress + distMoved / this.course.totalDistance;
+
+            // 案A: 60fps 速度補間 + BLE 1秒ごと実測距離への滑らかな追従 (ゴムひも防止のため受信後経過時間を加算)
+            if (isBleSyncActive) {
+                const elapsedSinceSync = clamp((timestamp - this.bleLastSyncTime) / 1000, 0, 1.5);
+                const deadReckonMeters = ((this.speedKmh * 1000) / 3600) * elapsedSinceSync;
+                const estimatedTarget = Math.min(1.0, this.bleTargetProgress + deadReckonMeters / this.course.totalDistance);
+                const err = estimatedTarget - nextProgress;
+                if (Math.abs(err) > 1e-7) {
+                    const blend = 1 - Math.exp(-dt * 4.0);
+                    nextProgress += err * blend;
                 }
+            }
+
+            if (nextProgress >= 1.0) {
+                if (this.isPlaying) this.setPlayState(false);
+                if (this.currentProgress < 1.0) this.updateState(1.0);
+            } else if (Math.abs(nextProgress - this.currentProgress) > 1e-7) {
+                this.updateState(nextProgress);
             }
         } else {
             this.lastFrameTime = 0;
