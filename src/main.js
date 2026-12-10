@@ -28,8 +28,12 @@ class App {
         this.camFwdMult = 2.0;
         this.camBwdMult = 1.0;
 
-        // Bluetooth Smart Trainer
-        this.bleManager = new BleTrainerManager();
+        // Bluetooth Smart Trainer & Sensors (3チャンネル独立)
+        this.bleChannels = {
+            trainer: new BleTrainerManager('trainer'),
+            speed: new BleTrainerManager('speed'),
+            cadence: new BleTrainerManager('cadence')
+        };
         this.hasBleDistance = false;
         this.baseProgressAtBleStart = 0;
         this.bleTargetProgress = null;
@@ -64,16 +68,12 @@ class App {
             },
             onCameraParamChange: (params) => this.mapView.setCameraParams(params, this.currentState()),
             onFullscreenChange: () => setTimeout(() => this.handleResize(), 100),
-            onBleModeChange: (mode) => {
-                if (this.bleManager.isConnected && this.bleManager.mode !== mode) {
-                    this.bleManager.disconnect();
-                }
-                this.bleManager.setMode(mode);
+            onWheelCircChange: (mm) => {
+                this.bleChannels.speed.setWheelCircumference(mm);
+                this.bleChannels.trainer.setWheelCircumference(mm);
             },
-            onWheelCircChange: (mm) => this.bleManager.setWheelCircumference(mm),
-            onCadenceCircChange: (mm) => this.bleManager.setCadenceCircumference(mm),
             onBleConnect: (mode) => this.connectBle(mode),
-            onBleDisconnect: () => this.bleManager.disconnect(),
+            onBleDisconnect: (mode) => this.bleChannels[mode]?.disconnect(),
             onSelectPreset: (url) => this.loadDefaultGPX(url),
             onLoadGpxFile: (file) => this.loadGPXFile(file),
             onLoadModeChange: (mode) => this.setLoadMode(mode)
@@ -169,7 +169,7 @@ class App {
         this.course = activeCourse;
         this.setPlayState(false);
         this.currentProgress = 0.0;
-        if (this.bleManager.isConnected) this.bleManager.resetDistance();
+        this.resetBleDistances();
         this.baseProgressAtBleStart = 0.0;
         this.bleTargetProgress = 0.0;
         this.bleLastSyncTime = performance.now();
@@ -252,56 +252,97 @@ class App {
         if (this.lastSentSlope === clampedSlope) return;
         this.lastSentSlope = clampedSlope;
         this.ui.updateTrainerSlopeDisplay(clampedSlope);
-        if (this.bleManager.isConnected) this.bleManager.sendSlope(clampedSlope);
+        if (this.bleChannels.trainer.isConnected) this.bleChannels.trainer.sendSlope(clampedSlope);
     }
 
     // --- BLE Smart Trainer & Sensor Integration ---
 
+    getActiveSpeedChannel() {
+        if (this.bleChannels.speed.isConnected) return 'speed';
+        if (this.bleChannels.trainer.isConnected) return 'trainer';
+        return null;
+    }
+
+    resetBleDistances() {
+        Object.values(this.bleChannels).forEach((ch) => {
+            if (ch.isConnected) ch.resetDistance();
+        });
+    }
+
     async connectBle(mode = 'trainer') {
-        if (this.bleManager.isConnected) return;
+        const ch = this.bleChannels[mode];
+        if (!ch || ch.isConnected) return;
         try {
-            this.ui.updateBleConnectionState('connecting');
-            const res = await this.bleManager.connect(mode);
-            this.ui.updateBleConnectionState('connected', res.deviceName);
+            this.ui.updateBleConnectionState(mode, 'connecting');
+            const res = await ch.connect(mode);
+            this.ui.updateBleConnectionState(mode, 'connected', res.deviceName);
         } catch (err) {
-            console.warn('BLE connect cancelled or failed:', err);
-            this.ui.updateBleConnectionState('disconnected');
+            console.warn(`BLE (${mode}) connect cancelled or failed:`, err);
+            this.ui.updateBleConnectionState(mode, 'disconnected');
             if (err.name !== 'NotFoundError') alert(`Bluetooth接続エラー: ${err.message}`);
         }
     }
 
     setupBleEvents() {
-        this.bleManager.on('connected', () => {
+        const resetSpeedSyncOrigin = () => {
+            this.resetBleDistances();
             this.baseProgressAtBleStart = this.currentProgress;
+            this.bleTargetProgress = this.currentProgress;
+            this.bleLastSyncTime = performance.now();
             this.hasBleDistance = false;
-            this.bleTargetProgress = null;
-            this.bleLastSyncTime = 0;
-        });
+        };
 
-        this.bleManager.on('disconnected', () => {
-            this.ui.updateBleConnectionState('disconnected');
-            this.hasBleDistance = false;
-            this.bleTargetProgress = null;
-            this.bleLastSyncTime = 0;
-        });
+        for (const [mode, ch] of Object.entries(this.bleChannels)) {
+            ch.on('connected', () => {
+                if (mode === 'speed' || (mode === 'trainer' && !this.bleChannels.speed.isConnected)) {
+                    resetSpeedSyncOrigin();
+                }
+            });
 
-        this.bleManager.on('data', (data) => {
-            if (data.speed !== null) this.speedKmh = data.speed;
-            this.ui.updateBleMetrics(data);
+            ch.on('disconnected', () => {
+                this.ui.updateBleConnectionState(mode, 'disconnected');
+                if (mode === 'speed' || mode === 'trainer') {
+                    if (this.getActiveSpeedChannel()) {
+                        resetSpeedSyncOrigin();
+                    } else {
+                        this.hasBleDistance = false;
+                        this.bleTargetProgress = null;
+                        this.bleLastSyncTime = 0;
+                    }
+                }
+            });
 
-            if (data.sessionDistanceMeters !== null && this.course.totalDistance > 0) {
-                this.hasBleDistance = true;
-                const progressDelta = data.sessionDistanceMeters / this.course.totalDistance;
-                this.bleTargetProgress = Math.min(1.0, this.baseProgressAtBleStart + progressDelta);
-                this.bleLastSyncTime = performance.now();
-            }
-        });
+            ch.on('data', (data) => {
+                const isActiveSpeed = mode === this.getActiveSpeedChannel();
+                const useCadence = mode === 'cadence'
+                    || (mode === 'speed' && !this.bleChannels.cadence.isConnected)
+                    || (mode === 'trainer' && !this.bleChannels.cadence.isConnected && !this.bleChannels.speed.isConnected);
+
+                const metrics = {
+                    power: mode === 'trainer' ? data.power : null,
+                    cadence: useCadence ? data.cadence : null,
+                    speed: isActiveSpeed ? data.speed : null
+                };
+                if (isActiveSpeed && data.speed !== null) {
+                    this.speedKmh = data.speed;
+                }
+                this.ui.updateBleMetrics(metrics);
+
+                // ケイデンスセンサーは表示専用のため、移動・距離計算には使用しない
+                if (isActiveSpeed && data.sessionDistanceMeters !== null && this.course.totalDistance > 0) {
+                    this.hasBleDistance = true;
+                    const progressDelta = data.sessionDistanceMeters / this.course.totalDistance;
+                    this.bleTargetProgress = Math.min(1.0, this.baseProgressAtBleStart + progressDelta);
+                    this.bleLastSyncTime = performance.now();
+                }
+            });
+        }
     }
 
     // --- Progress & Main Loop ---
 
     setManualProgress(progress) {
-        if (this.bleManager.isConnected) this.bleManager.resetDistance();
+        this.resetBleDistances();
         this.baseProgressAtBleStart = progress;
         this.bleTargetProgress = progress;
         this.bleLastSyncTime = performance.now();
@@ -323,7 +364,7 @@ class App {
         this.sendSlopeToTrainer(isAutoLoad ? state.slope : this.manualSlope);
         this.chart.setProgress(this.currentProgress);
 
-        const isBleMoving = this.bleManager.isConnected && this.speedKmh > 0;
+        const isBleMoving = !!this.getActiveSpeedChannel() && this.speedKmh > 0;
         const isMoving = !forceInstant && (this.isPlaying || isBleMoving);
         this.mapView.updateRiderAndCamera(state, forceInstant, isMoving);
     }
@@ -350,8 +391,9 @@ class App {
             this.setManualSlope(Math.round(tri * 70) / 10, false);
         }
 
-        const isBleRiding = this.bleManager.isConnected && this.speedKmh > 0;
-        const isBleSyncActive = !this.isPlaying && this.bleManager.isConnected && this.hasBleDistance && this.bleTargetProgress !== null;
+        const hasSpeedSource = !!this.getActiveSpeedChannel();
+        const isBleRiding = hasSpeedSource && this.speedKmh > 0;
+        const isBleSyncActive = !this.isPlaying && hasSpeedSource && this.hasBleDistance && this.bleTargetProgress !== null;
         if ((this.isPlaying || isBleRiding || isBleSyncActive) && this.course.totalDistance > 0) {
             if (!this.lastFrameTime) this.lastFrameTime = timestamp;
             const dt = Math.min((timestamp - this.lastFrameTime) / 1000, 0.1);

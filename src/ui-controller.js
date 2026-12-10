@@ -18,9 +18,7 @@ export class UIController {
     constructor(callbacks = {}) {
         this.cb = callbacks;
         this.currentZoom = 16.5;
-        this.bleDeviceType = 'trainer';
         this.wheelCircMm = 2105;
-        this.cadenceCircMm = 5260;
 
         // HUD数値表示ノードマップ (hud-<metric>-val に統一)
         this.hud = {
@@ -61,19 +59,26 @@ export class UIController {
             compassDial: $('compass-dial'),
             structureSummaryText: $('structure-summary-text'),
             loadModeTabs: $('load-mode-tabs'),
-            bleModeTabs: $('ble-mode-tabs'),
-            panelTrainerLoad: $('panel-trainer-load'),
-            panelSpeedCirc: $('panel-speed-circumference'),
             wheelCircRow: $('wheel-circ-row'),
             wheelCircSlider: $('wheel-circ-slider'),
             wheelCircInput: $('wheel-circ-input'),
-            panelCadenceCirc: $('panel-cadence-circumference'),
-            cadenceCircRow: $('cadence-circ-row'),
-            cadenceCircSlider: $('cadence-circ-slider'),
-            cadenceCircInput: $('cadence-circ-input'),
-            btnBleConnect: $('btn-ble-connect'),
-            btnBleDisconnect: $('btn-ble-disconnect'),
-            bleStatusText: $('ble-status-text'),
+            bleRows: {
+                trainer: {
+                    btnConnect: $('btn-ble-connect-trainer'),
+                    statusText: $('ble-status-trainer'),
+                    btnDisconnect: $('btn-ble-disconnect-trainer')
+                },
+                speed: {
+                    btnConnect: $('btn-ble-connect-speed'),
+                    statusText: $('ble-status-speed'),
+                    btnDisconnect: $('btn-ble-disconnect-speed')
+                },
+                cadence: {
+                    btnConnect: $('btn-ble-connect-cadence'),
+                    statusText: $('ble-status-cadence'),
+                    btnDisconnect: $('btn-ble-disconnect-cadence')
+                }
+            },
             testSlopeSlider: $('test-slope-slider'),
             testSlopeVal: $('test-slope-val'),
             btnLfoToggle: $('btn-lfo-toggle'),
@@ -281,17 +286,6 @@ export class UIController {
         }
 
         // 6. BLE & GPX / DEM
-        if (el.bleModeTabs) {
-            el.bleModeTabs.querySelectorAll('.ble-mode-tab').forEach((tab) => {
-                on(tab, 'click', () => {
-                    const mode = tab.dataset.mode;
-                    if (!mode) return;
-                    this.updateBleModeUI(mode);
-                    cb.onBleModeChange?.(mode);
-                });
-            });
-        }
-
         const applyWheelCirc = (val) => {
             if (isNaN(val)) return;
             const mm = Math.round(clamp(val, 1000, 3000));
@@ -315,31 +309,10 @@ export class UIController {
             onInput: (v) => applyWheelCirc(v)
         });
 
-        const applyCadenceCirc = (val) => {
-            if (isNaN(val)) return;
-            const mm = Math.round(clamp(val, 1000, 15000));
-            this.cadenceCircMm = mm;
-            if (el.cadenceCircSlider) el.cadenceCircSlider.value = clamp(mm, 1500, 10000);
-            if (el.cadenceCircInput && document.activeElement !== el.cadenceCircInput) el.cadenceCircInput.value = mm;
-            cb.onCadenceCircChange?.(mm);
-        };
-        on(el.cadenceCircSlider, 'input', (e) => applyCadenceCirc(parseFloat(e.target.value)));
-        on(el.cadenceCircInput, 'input', (e) => {
-            const v = parseFloat(e.target.value);
-            if (!isNaN(v) && v >= 1000 && v <= 15000) applyCadenceCirc(v);
-        });
-        on(el.cadenceCircInput, 'change', (e) => {
-            applyCadenceCirc(parseFloat(e.target.value));
-            if (el.cadenceCircInput) el.cadenceCircInput.value = this.cadenceCircMm;
-        });
-        this.bindScrubber(el.cadenceCircRow, {
-            min: 1500, max: 10000, step: 10, pxPerStep: 3,
-            getValue: () => this.cadenceCircMm,
-            onInput: (v) => applyCadenceCirc(v)
-        });
-
-        on(el.btnBleConnect, 'click', () => cb.onBleConnect?.(this.bleDeviceType));
-        on(el.btnBleDisconnect, 'click', (e) => { e.stopPropagation(); cb.onBleDisconnect?.(); });
+        for (const [mode, row] of Object.entries(el.bleRows)) {
+            on(row.btnConnect, 'click', () => cb.onBleConnect?.(mode));
+            on(row.btnDisconnect, 'click', (e) => { e.stopPropagation(); cb.onBleDisconnect?.(mode); });
+        }
         on('preset-select', 'change', (e) => cb.onSelectPreset?.(e.target.value));
 
         if (el.loadModeTabs) {
@@ -461,31 +434,21 @@ export class UIController {
         if (speed != null) this.setSpeedDisplay(speed);
     }
 
-    updateBleModeUI(mode) {
-        this.bleDeviceType = mode;
-        const { bleModeTabs, panelTrainerLoad, panelSpeedCirc, panelCadenceCirc } = this.el;
-        bleModeTabs?.querySelectorAll('.ble-mode-tab').forEach((tab) => {
-            tab.classList.toggle('active', tab.dataset.mode === mode);
-        });
-        if (panelTrainerLoad) panelTrainerLoad.style.display = mode === 'trainer' ? 'flex' : 'none';
-        if (panelSpeedCirc) panelSpeedCirc.style.display = mode === 'speed' ? 'flex' : 'none';
-        if (panelCadenceCirc) panelCadenceCirc.style.display = mode === 'cadence' ? 'flex' : 'none';
-    }
-
-    updateBleConnectionState(state, deviceName = '') {
-        const { btnBleConnect, bleStatusText, btnBleDisconnect } = this.el;
-        if (!btnBleConnect || !bleStatusText) return;
+    updateBleConnectionState(mode, state, deviceName = '') {
+        const row = this.el.bleRows?.[mode];
+        if (!row?.btnConnect || !row?.statusText) return;
         const isConnected = state === 'connected';
-        btnBleConnect.classList.toggle('connected', isConnected);
-        if (btnBleDisconnect) btnBleDisconnect.style.display = isConnected ? 'flex' : 'none';
+        row.btnConnect.classList.toggle('connected', isConnected);
+        if (row.btnDisconnect) row.btnDisconnect.style.display = isConnected ? 'flex' : 'none';
 
         if (state === 'connecting') {
-            bleStatusText.textContent = 'ペアリング中...';
+            row.statusText.textContent = 'ペアリング中...';
         } else if (isConnected) {
-            bleStatusText.textContent = `🟢 ${deviceName}`;
+            row.statusText.textContent = `🟢 ${deviceName}`;
         } else {
-            bleStatusText.textContent = '接続';
-            this.setHud({ power: '--.--', cadence: '--.--' });
+            row.statusText.textContent = '接続';
+            if (mode === 'trainer') this.setHud({ power: '--.--' });
+            if (mode === 'cadence') this.setHud({ cadence: '--.--' });
         }
     }
 

@@ -284,10 +284,19 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* BLE 接続 & スキャン */
-.ble-btn {
-    flex: 1; background: rgba(0, 240, 255, 0.12); border-color: rgba(0, 240, 255, 0.35);
-    color: #38bdf8; font-size: var(--text-md); font-weight: 700; padding: 4px 6px; gap: 6px; overflow: hidden; text-overflow: ellipsis;
+.ble-sensor-list { display: flex; flex-direction: column; gap: 4px; }
+.ble-sensor-row { display: flex; align-items: center; gap: 4px; }
+.ble-sensor-label {
+    width: 52px; flex: none; font-size: var(--text-sm); font-weight: 700;
+    color: var(--muted); letter-spacing: 0.02em;
 }
+.ble-btn {
+    flex: 1; min-width: 0; justify-content: flex-start;
+    background: rgba(0, 240, 255, 0.12); border-color: rgba(0, 240, 255, 0.35);
+    color: #38bdf8; font-size: var(--text-md); font-weight: 700; padding: 4px 6px; gap: 6px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ble-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ble-btn.connected { background: rgba(16, 185, 129, 0.18); border-color: var(--flat); color: #a7f3d0; }
 .ble-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .ble-btn.connected .ble-dot { background: var(--flat); box-shadow: 0 0 8px var(--flat); animation: pulse 1.8s infinite; }

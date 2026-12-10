@@ -8,7 +8,7 @@
     <meta http-equiv="Expires" content="0">
     <title>AeroVelo - 3D Terrain Virtual Cycling</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>">
-    <link rel="stylesheet" href="style.css?v=3.3.13">
+    <link rel="stylesheet" href="style.css?v=3.3.14">
 
     <!-- CesiumJS (Google Photorealistic 3D Tiles Engine) -->
     <link href="https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
@@ -31,7 +31,7 @@
     <div id="top-bar">
         <div class="top-title-group">
             <h1 class="top-app-title">AeroVelo</h1>
-            <span class="version-badge" id="app-version">v3.3.13</span>
+            <span class="version-badge" id="app-version">v3.3.14</span>
             <span class="version-badge" id="fps-badge" title="実効フレームレート">--fps</span>
         </div>
         <div class="top-course-group">
@@ -237,19 +237,33 @@
                 <div id="google-key-status" class="api-key-status">API キー未設定</div>
             </div>
 
-            <!-- 3連ボタン種別セレクタ & 接続ボタン -->
+            <!-- 3センサ独立接続リスト (常時表示) -->
             <div class="settings-section">
-                <div class="ble-mode-tabs" id="ble-mode-tabs">
-                    <button type="button" class="ble-mode-tab active" data-mode="trainer">Trainer</button>
-                    <button type="button" class="ble-mode-tab" data-mode="speed">Speed</button>
-                    <button type="button" class="ble-mode-tab" data-mode="cadence">Cadence</button>
-                </div>
-                <div class="ble-bar" style="margin-top: 3px;">
-                    <button type="button" id="btn-ble-connect" class="ble-btn">
-                        <span class="ble-dot"></span>
-                        <span id="ble-status-text">接続</span>
-                    </button>
-                    <button type="button" id="btn-ble-disconnect" class="ble-disconnect-btn" style="display: none;" title="切断">✕</button>
+                <div class="ble-sensor-list">
+                    <div class="ble-sensor-row" data-mode="trainer">
+                        <span class="ble-sensor-label">Trainer</span>
+                        <button type="button" id="btn-ble-connect-trainer" class="ble-btn">
+                            <span class="ble-dot"></span>
+                            <span id="ble-status-trainer">接続</span>
+                        </button>
+                        <button type="button" id="btn-ble-disconnect-trainer" class="ble-disconnect-btn" style="display: none;" title="切断">✕</button>
+                    </div>
+                    <div class="ble-sensor-row" data-mode="speed">
+                        <span class="ble-sensor-label">Speed</span>
+                        <button type="button" id="btn-ble-connect-speed" class="ble-btn">
+                            <span class="ble-dot"></span>
+                            <span id="ble-status-speed">接続</span>
+                        </button>
+                        <button type="button" id="btn-ble-disconnect-speed" class="ble-disconnect-btn" style="display: none;" title="切断">✕</button>
+                    </div>
+                    <div class="ble-sensor-row" data-mode="cadence">
+                        <span class="ble-sensor-label">Cadence</span>
+                        <button type="button" id="btn-ble-connect-cadence" class="ble-btn">
+                            <span class="ble-dot"></span>
+                            <span id="ble-status-cadence">接続</span>
+                        </button>
+                        <button type="button" id="btn-ble-disconnect-cadence" class="ble-disconnect-btn" style="display: none;" title="切断">✕</button>
+                    </div>
                 </div>
             </div>
 
@@ -281,8 +295,8 @@
                 </div>
             </div>
 
-            <!-- スピードセンサー選択時のみ表示: 700C 標準周長設定 (数値入力・スライダー両対応) -->
-            <div id="panel-speed-circumference" class="settings-section" style="display: none;">
+            <!-- スピードセンサー用 700C 標準周長設定 (常時表示) -->
+            <div id="panel-speed-circumference" class="settings-section">
                 <div class="settings-sec-title">🛞 タイヤ周長 (700C標準)</div>
                 <div class="test-controls-box">
                     <div class="label-row hud-scrubber" id="wheel-circ-row" title="上下ドラッグまたは数値入力で微調整可能">
@@ -297,26 +311,9 @@
                     </div>
                 </div>
             </div>
-
-            <!-- ケイデンスセンサー選択時のみ表示: 1回転あたり周長設定 (数値入力・スライダー両対応) -->
-            <div id="panel-cadence-circumference" class="settings-section" style="display: none;">
-                <div class="settings-sec-title">🔄 ケイデンス周長 (1回転進み距離)</div>
-                <div class="test-controls-box">
-                    <div class="label-row hud-scrubber" id="cadence-circ-row" title="上下ドラッグまたは数値入力で調整可能">
-                        <label for="cadence-circ-input">周長 (mm)</label>
-                        <input type="number" id="cadence-circ-input" class="circ-number-input" min="1000" max="15000" step="10" value="5260">
-                    </div>
-                    <input type="range" id="cadence-circ-slider" min="1500" max="10000" step="10" value="5260">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.50rem; color: var(--muted); margin-top: 1px;">
-                        <span>軽:3500</span>
-                        <span>標準:5260</span>
-                        <span>重:7500</span>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 
-    <script type="module" src="src/main.js?v=3.3.13"></script>
+    <script type="module" src="src/main.js?v=3.3.14"></script>
 </body>
 </html>
