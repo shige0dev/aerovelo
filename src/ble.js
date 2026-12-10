@@ -272,7 +272,14 @@ export class BleTrainerManager {
                     this.prevWheelRevs = cumWheelRevs;
                     this.prevWheelTime = lastWheelTime;
                 } else if (dTime === 0) {
-                    speedKmh = (now - this.lastWheelMoveTime > 2500) ? 0 : this.lastCscSpeed;
+                    const idleMs = now - this.lastWheelMoveTime;
+                    if (idleMs <= 1050) {
+                        speedKmh = this.lastCscSpeed;
+                    } else if (idleMs < 2200) {
+                        speedKmh = this.lastCscSpeed * (1 - (idleMs - 1050) / 1150);
+                    } else {
+                        speedKmh = 0;
+                    }
                 }
             }
 

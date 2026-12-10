@@ -1,10 +1,10 @@
-import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.16';
-import { clamp } from './utils.js?v=3.3.16';
-import { GPXParser } from './gpx-parser.js?v=3.3.16';
-import { BleTrainerManager } from './ble.js?v=3.3.16';
-import { ElevationChart } from './elevation-chart.js?v=3.3.16';
-import { MapViewController } from './map-view.js?v=3.3.16';
-import { UIController } from './ui-controller.js?v=3.3.16';
+import { GeoCourseManager, DEFAULT_LAKE_ROUTE } from './course.js?v=3.3.17';
+import { clamp } from './utils.js?v=3.3.17';
+import { GPXParser } from './gpx-parser.js?v=3.3.17';
+import { BleTrainerManager } from './ble.js?v=3.3.17';
+import { ElevationChart } from './elevation-chart.js?v=3.3.17';
+import { MapViewController } from './map-view.js?v=3.3.17';
+import { UIController } from './ui-controller.js?v=3.3.17';
 
 class App {
     constructor() {
@@ -38,6 +38,7 @@ class App {
         this.baseProgressAtBleStart = 0;
         this.bleTargetProgress = null;
         this.bleLastSyncTime = 0;
+        this.bleLastProgressTime = 0;
 
         // 1. UI Controller
         this.ui = new UIController({
@@ -289,6 +290,7 @@ class App {
             this.baseProgressAtBleStart = this.currentProgress;
             this.bleTargetProgress = this.currentProgress;
             this.bleLastSyncTime = performance.now();
+            this.bleLastProgressTime = this.bleLastSyncTime;
             this.hasBleDistance = false;
         };
 
@@ -332,8 +334,12 @@ class App {
                 if (isActiveSpeed && data.sessionDistanceMeters !== null && this.course.totalDistance > 0) {
                     this.hasBleDistance = true;
                     const progressDelta = data.sessionDistanceMeters / this.course.totalDistance;
-                    this.bleTargetProgress = Math.min(1.0, this.baseProgressAtBleStart + progressDelta);
-                    this.bleLastSyncTime = performance.now();
+                    const nextTarget = Math.min(1.0, this.baseProgressAtBleStart + progressDelta);
+                    if (this.bleTargetProgress === null || nextTarget > this.bleTargetProgress + 1e-7) {
+                        this.bleTargetProgress = nextTarget;
+                        this.bleLastSyncTime = performance.now();
+                        this.bleLastProgressTime = this.bleLastSyncTime;
+                    }
                 }
             });
         }
@@ -346,6 +352,7 @@ class App {
         this.baseProgressAtBleStart = progress;
         this.bleTargetProgress = progress;
         this.bleLastSyncTime = performance.now();
+        this.bleLastProgressTime = this.bleLastSyncTime;
         this.updateState(progress, true);
     }
 
@@ -402,16 +409,31 @@ class App {
             const distMoved = (this.isPlaying || isBleRiding) ? ((this.speedKmh * 1000) / 3600) * dt : 0;
             let nextProgress = this.currentProgress + distMoved / this.course.totalDistance;
 
-            // 案A: 60fps 速度補間 + BLE 1秒ごと実測距離への滑らかな追従 (ゴムひも防止のため受信後経過時間を加算)
+            // 案A: 60fps 速度補間 + BLE実測距離への滑らかな追従 (逆走・バウンス防止 & 停止時はおとなしく減速停止)
             if (isBleSyncActive) {
-                const elapsedSinceSync = clamp((timestamp - this.bleLastSyncTime) / 1000, 0, 1.5);
-                const deadReckonMeters = ((this.speedKmh * 1000) / 3600) * elapsedSinceSync;
-                const estimatedTarget = Math.min(1.0, this.bleTargetProgress + deadReckonMeters / this.course.totalDistance);
-                const err = estimatedTarget - nextProgress;
-                if (Math.abs(err) > 1e-7) {
-                    const blend = 1 - Math.exp(-dt * 4.0);
-                    nextProgress += err * blend;
+                const sinceProgress = Math.max(0, (timestamp - this.bleLastProgressTime) / 1000);
+                if (sinceProgress > 1.1) {
+                    // 1.1秒以上タイヤ回転が進んでいない場合：先行予測を止め、現在速度も緩やかにゼロへ減衰させる
+                    this.speedKmh = Math.max(0, this.speedKmh * Math.exp(-dt * 3.0));
+                    if (this.speedKmh < 0.3) this.speedKmh = 0;
+                    const err = this.bleTargetProgress - nextProgress;
+                    if (err > 1e-7) {
+                        nextProgress += err * (1 - Math.exp(-dt * 3.0));
+                    } else {
+                        nextProgress = this.currentProgress + distMoved / this.course.totalDistance * 0.25;
+                    }
+                } else {
+                    const elapsedSinceSync = clamp((timestamp - this.bleLastSyncTime) / 1000, 0, 1.1);
+                    const deadReckonMeters = ((this.speedKmh * 1000) / 3600) * elapsedSinceSync;
+                    const estimatedTarget = Math.min(1.0, this.bleTargetProgress + deadReckonMeters / this.course.totalDistance);
+                    const err = estimatedTarget - nextProgress;
+                    if (Math.abs(err) > 1e-7) {
+                        const blend = 1 - Math.exp(-dt * 4.0);
+                        nextProgress += err * blend;
+                    }
                 }
+                // 絶対逆走（バウンスバック）しない単調増加ガード
+                nextProgress = Math.max(this.currentProgress, nextProgress);
             }
 
             if (nextProgress >= 1.0) {
